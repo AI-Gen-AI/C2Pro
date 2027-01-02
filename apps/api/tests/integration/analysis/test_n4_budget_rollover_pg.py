@@ -232,34 +232,54 @@ async def _probe_engine():
         await conn.execute(f"ALTER ROLE {_PROBE_ROLE} PASSWORD '{_PROBE_PASSWORD}'")
         await conn.execute(f"GRANT USAGE ON SCHEMA public TO {_PROBE_ROLE}")
         await conn.execute(f"GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA public TO {_PROBE_ROLE}")
+        # El despliegue concede al rol del worker USAGE y EXECUTE sobre el directorio
+        # (`20270101_0003_n4_tenant_directory.py`); la prueba hace lo mismo con su rol
+        # sustituto. Sin esa concesión el barrido no puede listar clientes.
+        await conn.execute(f"GRANT USAGE ON SCHEMA n4_ops TO {_PROBE_ROLE}")
+        await conn.execute(
+            f"GRANT EXECUTE ON FUNCTION n4_ops.list_tenant_ids() TO {_PROBE_ROLE}"
+        )
     finally:
         await conn.close()
     return create_async_engine(_probe_dsn(), pool_pre_ping=True)
 
 
-async def test_the_sweep_never_pretends_it_provisioned_without_seeing_tenants() -> None:
-    """Con un rol sujeto a RLS, `tenants` es fail-closed: el barrido lo dice, no lo calla.
+async def test_the_sweep_provisions_every_tenant_with_a_least_privilege_role() -> None:
+    """Con un rol NOSUPERUSER NOBYPASSRLS el barrido ve el directorio y provisiona todo.
 
-    `20260318_0002_fix_rls_policies_fail_closed.py` dejó la política de `tenants` en
-    `id = NULLIF(current_setting('app.current_tenant', true), '')::uuid`, así que un
-    rol sin contexto no ve ningún cliente. Eso NO puede convertirse en un `ok` con
-    cero trabajo: el barrido tiene que devolver `no_tenants_visible`.
+    `public.tenants` sigue fail-closed para ese rol desde
+    `20260318_0002_fix_rls_policies_fail_closed.py`: lo que le da el listado es la función
+    SECURITY DEFINER `n4_ops.list_tenant_ids()` (`20270101_0003`). Sin ella el barrido
+    devolvía `no_tenants_visible` y no creaba ningún tope.
     """
 
-    tenant = uuid4()
-    await _seed_tenant_and_previous_cap(tenant)
+    first, second = uuid4(), uuid4()
+    await _seed_tenant_and_previous_cap(first)
+    await _seed_tenant_and_previous_cap(second)
     engine = await _probe_engine()
     try:
+        # La política de `tenants` no se ha relajado: el rol sigue sin ver la tabla.
+        conn = await asyncpg.connect(
+            _probe_dsn().replace("postgresql+asyncpg://", "postgresql://", 1)
+        )
+        try:
+            visible = await conn.fetchval("SELECT count(*) FROM public.tenants")
+        finally:
+            await conn.close()
+        assert visible == 0, "el rol sin privilegios no puede leer tenants directamente"
+
         async with AsyncSession(engine, expire_on_commit=False) as session:
             outcome = await provision_all_tenants(session, current_period=CURRENT)
             await session.commit()
 
-        assert outcome["status"] == "no_tenants_visible", outcome
-        assert outcome["tenants"] == 0
-        assert await _count_current(tenant) == 0
+        assert outcome["status"] == "ok", outcome
+        assert outcome["tenants"] >= 2, outcome
+        assert await _count_current(first) == 1
+        assert await _count_current(second) == 1
     finally:
         await engine.dispose()
-        await _cleanup(tenant)
+        await _cleanup(first)
+        await _cleanup(second)
 
 
 async def test_the_sweep_provisions_every_tenant_when_the_role_sees_the_directory() -> None:

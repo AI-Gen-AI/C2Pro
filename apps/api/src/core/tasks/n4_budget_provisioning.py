@@ -21,9 +21,12 @@ one. It is deliberately conservative:
   reservation path uses, not from the worker clock.
 
 ``n4_budget_buckets`` has FORCE ROW LEVEL SECURITY, so the task sets
-``app.current_tenant`` for each tenant it visits. A run that cannot see any
-tenant reports ``no_tenants_visible`` instead of a silent ``ok``: an empty sweep
-must never look like a successful one.
+``app.current_tenant`` for each tenant it visits. The tenant directory itself comes
+from ``n4_ops.list_tenant_ids()`` (SECURITY DEFINER, ids only), because
+``public.tenants`` is fail-closed under RLS: without that function a least-privilege
+role sees no tenants at all. A run that cannot see any tenant reports
+``no_tenants_visible`` instead of a silent ``ok``: an empty sweep must never look
+like a successful one.
 
 What happens between the period change and this run (days 1, 2 and 3 at 03:15 in
 the service calendar): ``reserve_call`` keeps failing closed with
@@ -57,15 +60,20 @@ ROLLOVER_SCOPE_KINDS: tuple[str, ...] = ("TENANT", "PROJECT", "DOCUMENT")
 
 _DB_PERIOD_SQL = text("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM')")
 
-#: ``public.tenants`` tiene RLS, y desde ``20260318_0002_fix_rls_policies_fail_closed``
-#: su política de SELECT es fail-closed (``id = NULLIF(current_setting(
-#: 'app.current_tenant', true), '')::uuid``): sin contexto no se ve ninguna fila.
-#: Consecuencia que hay que tener presente: el barrido solo puede listar clientes si
-#: el rol de base de datos es el dueño de la tabla (que no lleva FORCE RLS) o si tiene
-#: BYPASSRLS. Con un rol de mínimo privilegio devuelve ``no_tenants_visible`` —nunca un
-#: ``ok`` vacío— y no provisiona nada. El barrido lee los tenants al principio, antes de
-#: fijar ninguno; si los leyera después del primer ``set_config``, solo vería ese.
-_TENANTS_SQL = text("SELECT id FROM public.tenants ORDER BY id")
+#: ``public.tenants`` sí tiene RLS (``20260205_0001_enable_rls_policies.py``) y desde
+#: ``20260318_0002_fix_rls_policies_fail_closed.py`` su política de SELECT es fail-closed
+#: (``id = NULLIF(current_setting('app.current_tenant', true), '')::uuid``): sin contexto no
+#: se ve ninguna fila. Leer la tabla directamente, por tanto, solo funciona si el rol de
+#: base de datos es el dueño (que no lleva FORCE RLS) o tiene BYPASSRLS; con un rol de
+#: mínimo privilegio el barrido no veía ningún cliente y devolvía ``no_tenants_visible``.
+#:
+#: Por eso los clientes se listan con ``n4_ops.list_tenant_ids()``
+#: (``20270101_0003_n4_tenant_directory.py``): una función SECURITY DEFINER que devuelve
+#: solo los ids, con ``search_path`` fijo y EXECUTE únicamente para el rol del worker. La
+#: política de ``tenants`` no se relaja: la tabla sigue cerrada y nadie gana acceso a sus
+#: columnas. El barrido lee los tenants al principio, antes de fijar ninguno; si los leyera
+#: después del primer ``set_config``, solo vería ese.
+_TENANTS_SQL = text("SELECT tenant_id FROM n4_ops.list_tenant_ids() ORDER BY tenant_id")
 
 _SET_TENANT_SQL = text("SELECT set_config('app.current_tenant', :tenant, false)")
 
@@ -195,7 +203,7 @@ async def provision_all_tenants(session: Any, *, current_period: str | None = No
     period = current_period or str(await session.scalar(_DB_PERIOD_SQL))
     tenants = [UUID(str(row[0])) for row in (await session.execute(_TENANTS_SQL)).fetchall()]
     if not tenants:
-        # FORCE RLS or an empty table: an empty sweep is not a successful one.
+        # Un directorio vacío no es un barrido con éxito.
         logger.warning("n4_budget_rollover_no_tenants_visible", period=period)
         return {"status": "no_tenants_visible", "period": period, "tenants": 0, "copied": 0, "skipped": 0}
     results = [await provision_period(session, tenant_id=t, current_period=period) for t in tenants]

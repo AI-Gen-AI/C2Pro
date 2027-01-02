@@ -61,7 +61,7 @@ class _Session:
             return _Result()
         if "SELECT DISTINCT period_key" in sql:
             return _Result([(p,) for p in self._periods])
-        if "SELECT id FROM public.tenants" in sql:
+        if "n4_ops.list_tenant_ids()" in sql:
             return _Result([(t,) for t in self._tenants])
         if "INSERT INTO public.n4_budget_buckets" in sql:
             return _Result(self._insert_rows)
@@ -304,3 +304,71 @@ def test_the_beat_entry_dispatches_the_rollover_through_the_async_runtime(
 
     assert outcome == {"status": "ok", "period": "2027-01"}
     assert dispatched["coroutine"] is not None
+
+
+def _directory_migration() -> Any:
+    """La migración del directorio, importada como módulo suelto."""
+
+    import importlib.util
+    import sys
+    import types
+    from pathlib import Path
+
+    if "alembic" not in sys.modules:
+        stub = types.ModuleType("alembic")
+        stub.op = types.SimpleNamespace()  # type: ignore[attr-defined]
+        sys.modules["alembic"] = stub
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "alembic"
+        / "versions"
+        / "20270101_0003_n4_tenant_directory.py"
+    )
+    spec = importlib.util.spec_from_file_location("n4_tenant_directory_migration", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_sweep_lists_tenants_through_the_directory_function() -> None:
+    """El barrido no lee `public.tenants`: para un rol sin privilegios está cerrada."""
+
+    sql = str(rollover._TENANTS_SQL)
+
+    assert "n4_ops.list_tenant_ids()" in sql
+    assert "public.tenants" not in sql
+
+
+def test_the_directory_function_returns_ids_only_and_is_not_public() -> None:
+    """SECURITY DEFINER, `search_path` fijo, solo ids y EXECUTE solo para el worker.
+
+    La política de `public.tenants` no se toca: la tabla sigue fail-closed.
+    """
+
+    migration = _directory_migration()
+    statements = "\n".join(migration.UPGRADE_STATEMENTS)
+
+    assert "SECURITY DEFINER" in statements
+    assert "SET search_path = public, pg_temp" in statements
+    assert "RETURNS TABLE (tenant_id uuid)" in statements
+    assert "SELECT t.id AS tenant_id" in statements
+    assert "REVOKE ALL ON SCHEMA n4_ops FROM PUBLIC" in statements
+    assert "REVOKE ALL ON FUNCTION n4_ops.list_tenant_ids() FROM PUBLIC" in statements
+    assert "GRANT EXECUTE ON FUNCTION n4_ops.list_tenant_ids() TO c2pro_app" in statements
+    assert "TO PUBLIC" not in statements.split("GRANT")[-1]
+    # Nada de relajar la tabla: ni políticas nuevas ni cambios en `tenants`.
+    assert "CREATE POLICY" not in statements
+    assert "ALTER TABLE public.tenants" not in statements
+    assert "DROP POLICY" not in statements
+
+
+def test_the_directory_mirror_repeats_the_migration_exactly() -> None:
+    from pathlib import Path
+
+    migration = _directory_migration()
+    mirror = (
+        Path(__file__).resolve().parents[4] / "supabase" / "migrations" / migration.SUPABASE_MIRROR
+    )
+
+    assert mirror.read_text(encoding="utf-8") == migration.supabase_sql()

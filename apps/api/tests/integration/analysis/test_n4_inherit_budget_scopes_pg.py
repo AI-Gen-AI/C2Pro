@@ -426,3 +426,75 @@ async def test_budget_blocked_zero_receipt_recovery_uses_new_fenced_generation(t
             assert old_status["examined_windows"] == 0
     finally:
         await engine.dispose()
+
+
+async def test_without_a_cap_for_the_current_period_the_analysis_is_blocked(test_engine):
+    """Antes de las 03:15, o sin Beat, el mes nuevo no tiene tope y el análisis se bloquea.
+
+    El barrido ``ops.provision_n4_budget_period`` es lo único que crea los ámbitos del mes:
+    hasta que corre no hay bucket TENANT del periodo. ``reserve_call`` no inventa
+    presupuesto por estar a día 1: falla cerrado con ``N4BudgetNotConfigured``, que el
+    runner traduce a ``BUDGET_OR_RESERVATION_UNAVAILABLE``
+    (``n4_incremental_runner.py:539``), y no se crea ni se gasta nada.
+    """
+
+    dsn = await _migrate_scratch(test_engine)
+    authority = _new_authority(uuid4(), uuid4(), uuid4())
+    project = uuid4()
+    source = "The EPC contractor shall provide notices to the Employer. " * 13
+    windows = plan_n4_source_windows(
+        source, revision_id=str(authority.revision_id),
+        max_context_chars=600, overlap_chars=50,
+    )
+    current = _db_period(dsn)
+    year, month = (int(part) for part in current.split("-"))
+    previous = f"{year - 1}-12" if month == 1 else f"{year}-{month - 1:02d}"
+    conn = await asyncpg.connect(dsn)
+    try:
+        await _seed_identity(conn, authority=authority, project=project)
+        await conn.execute(
+            """UPDATE public.tenants
+                  SET ai_budget_monthly=5, ai_spend_current=0,
+                      ai_spend_reserved_usd=0,
+                      ai_spend_last_reset=clock_timestamp()
+                WHERE id=$1""",
+            authority.tenant_id,
+        )
+        # Solo el mes anterior tiene tope: el actual sigue sin provisionar.
+        await conn.execute(
+            """INSERT INTO public.n4_budget_buckets
+                 (tenant_id, scope_kind, scope_id, period_key, cap_usd)
+               VALUES ($1, 'TENANT', $1, $2, 5)""",
+            authority.tenant_id, previous,
+        )
+    finally:
+        await conn.close()
+    engine = create_async_engine(
+        dsn.replace("postgresql://", "postgresql+asyncpg://", 1),
+        pool_pre_ping=True,
+    )
+    try:
+        async with AsyncSession(engine) as session, session.begin():
+            await _tenant_context(session, authority.tenant_id)
+            run_id = await create_run(
+                session, authority=authority, project_id=project,
+                config_sha256="e" * 64, windows=windows,
+                budget_cap_usd="5",
+            )
+
+        async with AsyncSession(engine) as session, session.begin():
+            await _tenant_context(session, authority.tenant_id)
+            with pytest.raises(N4BudgetNotConfigured):
+                await reserve_call(
+                    session, authority=authority, run_id=run_id,
+                    window_ordinal=0, idempotency_key="no-cap-current-period-001",
+                    provider_model="test-model", estimated_max_usd="0.50",
+                    period_key=current, inherit_approved_scopes=True,
+                )
+            buckets = await session.scalar(text("""
+                SELECT count(*) FROM public.n4_budget_buckets
+                 WHERE tenant_id=CAST(:tenant AS uuid) AND period_key=:period
+            """), {"tenant": str(authority.tenant_id), "period": current})
+            assert buckets == 0, "no se crea presupuesto por estar a día 1"
+    finally:
+        await engine.dispose()
