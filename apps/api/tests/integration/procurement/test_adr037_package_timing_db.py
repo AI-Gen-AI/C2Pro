@@ -397,6 +397,22 @@ async def test_the_confirmation_expires_when_the_package_moves_node(tmp_path):
             repo = PackagePlanRepository(db, scope.tenant, scope.project)
             back = await repo.read_timing(package_id)
             assert back is not None and back["timing_confirmation_current"] is True
+
+            # Mismo contenido y mismo cronograma, pero otro tipo de evento: no es un vínculo
+            # aprobado del cronograma y no puede sostener la fecha.
+            parecido = uuid4()
+            await db.execute(text(
+                "INSERT INTO project_events SELECT (jsonb_populate_record(e, jsonb_build_object("
+                " 'event_id', CAST(:parecido AS text), 'event_type', 'budget.wbs_link_approved',"
+                " 'idempotency_key', CAST(:parecido AS text)))).* FROM project_events e"
+                " WHERE e.event_id = :vinculo"
+            ), {"parecido": str(parecido), "vinculo": approved["link_event_id"]})
+            await db.execute(text(
+                "UPDATE procurement_packages SET need_activity_link_event_id = :parecido"
+                " WHERE tenant_id = :tenant AND project_id = :project AND id = :package"
+            ), {"parecido": parecido, "tenant": scope.tenant, "project": scope.project, "package": package_id})
+            impostor = await repo.read_timing(package_id)
+            assert impostor is not None and impostor["timing_confirmation_current"] is False
     finally:
         await engine.dispose()
 
