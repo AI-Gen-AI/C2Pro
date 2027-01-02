@@ -27,11 +27,13 @@
  * puerta de egreso real solo se ejerce contra el piloto (`BUYER_JOURNEY_AI_GATE=real`), y allí esta
  * prueba no sustituye a la aceptación del piloto.
  *
- * LO QUE EL PRODUCTO TODAVÍA NO DEJA HACER se declara en el informe como PENDIENTE con su motivo,
- * nunca se da por hecho: la fecha necesaria en obra, el recorrido acreditado y la confirmación del
- * plazo no tienen hoy camino de escritura en la interfaz (#1509 y #1510), así que «comprar antes
- * de», el calendario de compras y las bandas «Justo»/«Tarde» no se pueden producir desde un
- * proyecto vacío. La prueba lo comprueba tal cual se ve y lo anota.
+ * «COMPRAR ANTES DE», CALENDARIO Y BANDA DE PLAZO: la prueba ejerce la única vía que la interfaz
+ * ofrece hoy y comprueba lo que enseña, sin darlo por bueno ni inventarlo. El cálculo existe desde
+ * #1509 y #1510, pero la fecha necesaria en obra exige un enlace explícito compra→necesidad (fila
+ * del cronograma → nodo WBS) que ninguna pantalla permite crear: el panel de enlaces canónicos es
+ * de solo lectura y la consulta de fecha solo previsualiza («la actividad elegida no se guarda»).
+ * El hueco está en #1620. Si algún día la interfaz deja enlazar, esta etapa exige la fecha y la
+ * banda de verdad; mientras tanto comprueba el estado honesto y lo declara.
  *
  * El tenant es el sintético de E2E, con un solo humano: la autoaprobación de la WBS está relajada
  * por el sembrado del tenant (misma relajación declarada que usa la UAT integral). No es un estado
@@ -364,13 +366,66 @@ test.describe("M-5b recorrido del comprador desde proyecto vacío", () => {
           timeout: 30_000,
         });
       }
-      pendingStage(
-        testInfo,
-        "comprar antes de, calendario y banda de plazo",
-        "la fecha necesaria en obra, el recorrido acreditado y la confirmación del plazo no tienen " +
-          "camino de escritura en la interfaz (#1509 y #1510, abiertas); sin ellos no hay «comprar " +
-          "antes de» ni compras situadas en 30/60/90 días desde un proyecto vacío",
-      );
+      // «Comprar antes de» y la banda salen de la fecha necesaria en obra. Se ejerce la única vía
+      // que la interfaz ofrece hoy —la consulta del plan— y se comprueba qué dice de sí misma y qué
+      // enseña la fila del paquete. Si el producto llega a enlazar la actividad, esto exigirá fecha
+      // y banda de verdad; hoy exige que no se finja ninguna de las dos.
+      await test.step("consulta la fecha necesaria en obra y comprueba el estado real del paquete", async () => {
+        // La fila del plan no es una tabla: cada paquete es un artículo con su nombre accesible, y
+        // dentro vive la consulta de fecha. Se ancla ahí para no confundirla con la tabla de importes.
+        const packageCard = page.locator(
+          `article[aria-label="${PACKAGE_REFERENCE}: ${PACKAGE_NAME}"]`,
+        );
+        await expect(packageCard, "el paquete debe estar en el plan").toBeVisible({ timeout: 30_000 });
+        const needDate = packageCard.getByRole("region", { name: "Fecha necesaria en obra" });
+        await expect(
+          needDate,
+          "el plan tiene que ofrecer la consulta de fecha necesaria en obra",
+        ).toBeVisible({ timeout: 30_000 });
+        await needDate.getByRole("button", { name: "Consultar fecha necesaria en obra" }).click();
+        await expect(
+          needDate.getByText(/la actividad elegida no se guarda/i),
+          "la consulta es una vista previa y debe decirlo",
+        ).toBeVisible({ timeout: 30_000 });
+
+        const buyBefore = packageCard
+          .getByText(/Sin fecha confirmada|\d{2}\/\d{2}\/\d{4}/)
+          .first();
+        await expect(buyBefore, "«comprar antes de» debe decir una fecha o decir que no la tiene").toBeVisible({
+          timeout: 30_000,
+        });
+        const buyBeforeText = (await buyBefore.innerText()).trim();
+
+        const band = packageCard
+          .getByText(/^(Justo|Tarde|Holgado|Sin evaluar|No aplica)$/)
+          .first();
+        await expect(band, "la banda de plazo debe estar o decir que no se ha evaluado").toBeVisible({
+          timeout: 30_000,
+        });
+        const bandText = (await band.innerText()).trim();
+
+        if (/Sin fecha confirmada/i.test(buyBeforeText)) {
+          // Estado honesto de hoy: no hay fecha, no hay banda, y la interfaz dice por qué. El motivo
+          // no es del proyecto vacío sino del producto: no hay pantalla que cree el enlace.
+          await expect(
+            band,
+            "sin fecha necesaria en obra la banda no puede estar evaluada",
+          ).toHaveText(/Sin evaluar/);
+          testInfo.annotations.push({
+            type: "incidencia",
+            description:
+              "COMPRA_SIN_FECHA (P0 #1620): el paquete no tiene «comprar antes de» ni banda porque " +
+              "ninguna pantalla permite enlazar el paquete con una actividad del cronograma; el panel " +
+              "de enlaces canónicos es de solo lectura y la consulta de fecha no guarda la actividad",
+          });
+        } else {
+          testInfo.annotations.push({
+            type: "compra",
+            description: `«comprar antes de» con fecha (${buyBeforeText}) y banda «${bandText}»`,
+          });
+        }
+        console.log(`M-5b comprar-antes-de=${buyBeforeText} banda=${bandText}`);
+      });
 
       // La alerta contractual y la salud del proyecto no forman parte de este criterio; se deja
       // constancia de que no se han ejercido aquí para que nadie las lea como verificadas.
