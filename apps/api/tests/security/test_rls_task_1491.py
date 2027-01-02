@@ -24,7 +24,14 @@ Test Matrix:
 Suite ID: TS-DB-MIG-RLS-002
 """
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlparse, urlunparse
+from uuid import uuid4
 
+import asyncpg
 import pytest
 import pytest_asyncio
 from sqlalchemy import text
@@ -32,6 +39,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
 from src.config import settings
+
+API_ROOT = Path(__file__).resolve().parents[2]
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 # All tables that should have RLS after TASK-1491
 RLS_TABLES_TASK_1491 = [
@@ -50,24 +60,75 @@ RLS_TABLES_TASK_1491 = [
 ]
 
 
-@pytest_asyncio.fixture
-async def raw_engine():
-    """Create a raw async engine for testing.
+def _maintenance_dsn(dsn: str) -> str:
+    return urlunparse(urlparse(dsn)._replace(path="/postgres"))
 
-    Uses the configured test database as-is. This fixture used to rewrite the
-    URL to 5432/c2pro on the theory that the RLS checks needed a "main"
-    database; nothing listens on 5432 in CI (docker-compose.test.yml publishes
-    the test PostgreSQL on 5433), so every check in this file failed with
-    "Connect call failed ('127.0.0.1', 5432)" the moment it was finally run.
-    The test database carries the full migrated schema, which is what these
-    catalog checks need, and none of them depends on which role owns the tables.
+
+@pytest_asyncio.fixture(scope="module")
+async def raw_engine():
+    """A disposable database carrying exactly what the migrations produce.
+
+    These ten checks read the catalog: which tables have RLS, which have
+    policies, whether ``project_id`` exists, whether the policies use COALESCE,
+    whether the supporting indexes are there. All of that is the OUTPUT OF THE
+    MIGRATIONS, so the schema they run against has to be the migrated one.
+
+    Two earlier versions of this fixture were wrong in different ways. It used
+    to rewrite the URL to 5432/c2pro "because the RLS checks need the main
+    database": nothing listens on 5432 in CI (the test PostgreSQL is published
+    on 5433), so all ten died on connect. Pointing it at the shared test
+    database is not enough either: the rest of the suite builds that schema
+    with ``create_all``, which creates the tables but none of the policies, so
+    five checks failed against a schema the product never has. This fixture
+    builds its own database and runs ``alembic upgrade head`` into it, which is
+    the state these checks are about. It is dropped afterwards.
     """
-    engine = create_async_engine(
-        settings.database_url.replace("postgresql://", "postgresql+asyncpg://"),
-        echo=False,
-    )
-    yield engine
-    await engine.dispose()
+    base = settings.database_url
+    if urlparse(base).hostname not in _LOOPBACK_HOSTS:
+        pytest.fail(
+            f"refusing to create a scratch database on {urlparse(base).hostname!r}: "
+            "this fixture only builds databases on a loopback PostgreSQL",
+            pytrace=False,
+        )
+
+    name = f"c2pro_rls1491_{uuid4().hex[:8]}_test"
+    admin = await asyncpg.connect(_maintenance_dsn(base))
+    try:
+        await admin.execute(f'CREATE DATABASE "{name}"')
+    finally:
+        await admin.close()
+
+    scratch_dsn = urlunparse(urlparse(base)._replace(path=f"/{name}"))
+    try:
+        upgrade = subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            cwd=API_ROOT,
+            env={**os.environ, "DATABASE_URL": scratch_dsn, "TEST_DATABASE_URL": scratch_dsn},
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        if upgrade.returncode != 0:
+            pytest.fail(
+                "alembic upgrade head failed on the scratch database:\n"
+                f"{upgrade.stdout[-2000:]}\n{upgrade.stderr[-2000:]}",
+                pytrace=False,
+            )
+
+        engine = create_async_engine(
+            scratch_dsn.replace("postgresql://", "postgresql+asyncpg://"),
+            echo=False,
+        )
+        try:
+            yield engine
+        finally:
+            await engine.dispose()
+    finally:
+        admin = await asyncpg.connect(_maintenance_dsn(base))
+        try:
+            await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        finally:
+            await admin.close()
 
 
 @pytest_asyncio.fixture
