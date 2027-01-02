@@ -64,7 +64,7 @@ async function createProjectThroughWizard(page: Page): Promise<string> {
  * el principio. Redimensionar la página abierta no vale: el menú lateral se queda como estaba en
  * escritorio y la captura sale con el menú encima del contenido, que no es lo que ve un móvil.
  */
-async function screenshotMobile(page: Page, file: string): Promise<void> {
+async function screenshotMobile(page: Page, file: string, ready?: string): Promise<void> {
   const browser = page.context().browser();
   if (!browser) throw new Error("JANFS03_NO_BROWSER: el contexto de la prueba no tiene navegador");
   const storageState = await page.context().storageState();
@@ -73,6 +73,9 @@ async function screenshotMobile(page: Page, file: string): Promise<void> {
     const mobile = await context.newPage();
     await mobile.goto(page.url());
     await expect(mobile.locator("#main-content")).toBeVisible({ timeout: 60_000 });
+    // La captura se toma con la pantalla ya cargada: a medio cargar, la cabecera del proyecto
+    // enseña su identificador interno en vez del nombre y la foto miente sobre lo que ve el comprador.
+    if (ready) await expect(mobile.getByTestId(ready)).toBeVisible({ timeout: 60_000 });
     await mobile.screenshot({ path: file, fullPage: true });
   } finally {
     await context.close();
@@ -136,7 +139,7 @@ test.describe("JAN-FS-03 primera sesión guiada del comprador", () => {
     await test.step("en móvil la guía se sigue pudiendo pulsar", async () => {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("documents-upload-dialog-shell")).toBeHidden({ timeout: 30_000 });
-      await screenshotMobile(page, path.join(CAPTURES_DIR, "guia-movil.png"));
+      await screenshotMobile(page, path.join(CAPTURES_DIR, "guia-movil.png"), "buyer-first-session");
       await page.setViewportSize({ width: 390, height: 844 });
       const action = page.getByTestId("first-session-action-contract");
       await expect(action).toBeVisible({ timeout: 30_000 });
