@@ -183,6 +183,7 @@ def _row_as_the_plan_reads_it(item: DemoPackage) -> dict:
             f"{item.confirmed_at.isoformat()}T00:00:00+00:00" if item.confirmed_at else None
         ),
         "timing_confirmed_by": "00000000-0000-4000-8000-0000000d3e01" if item.confirmed_at else None,
+        "timing_confirmation_current": bool(item.confirmed_at),
         "route_order_evidence_origin": item.order_origin,
         "route_order_evidence_ref": item.order_reference,
         "purchase_cycle_days": 15,

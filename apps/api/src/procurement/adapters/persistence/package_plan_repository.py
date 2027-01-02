@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from datetime import date
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -19,11 +19,64 @@ WITH current_wbs AS (
                 ORDER BY baseline_no DESC LIMIT 1
             )
 """
-_PACKAGE_ROWS = """
+_APPROVED_SCHEDULE_RECEIPT = """
+SELECT a.document_revision_id, a.document_id
+  FROM public.document_artifacts a
+  JOIN public.document_revisions v
+    ON (v.revision_id, v.document_id, v.project_id, v.tenant_id) =
+       (a.document_revision_id, a.document_id, a.project_id, a.tenant_id)
+  JOIN public.project_events e
+    ON e.tenant_id = a.tenant_id AND e.project_id = a.project_id
+   AND e.source_revision_id = v.revision_id
+   AND e.event_type = 'structured_source.trust_decided'
+   AND e.payload->>'decision' = 'APPROVE'
+   AND e.payload->>'source_assessment' = 'HEALTH_USE_APPROVED'
+   AND e.payload->>'authority' = 'EXPLICIT_HUMAN_STRUCTURED_SOURCE_TRUST'
+   AND e.actor = 'user:' || (e.payload->>'decided_by')
+   AND e.payload->>'artifact_id' = a.artifact_id::text
+   AND e.payload->>'artifact_version' = a.artifact_version::text
+   AND e.payload->>'artifact_hash' = a.artifact_hash
+   AND e.payload->'health_use' = a.payload->'structured_source'->'health_use'
+   JOIN public.review_items r
+     ON r.id::text = e.payload->>'review_row_id'
+    AND r.tenant_id = a.tenant_id AND r.project_id = a.project_id
+    AND r.document_id = a.document_id
+    AND r.review_metadata->'candidate_binding'->>'artifact_id' = a.artifact_id::text
+    AND r.review_metadata->'structured_trust_decision'->>'event_id' = e.event_id::text
+ WHERE a.tenant_id = :tenant AND a.project_id = :project
+   AND a.trust_state = 'trusted' AND a.lifecycle_status = 'active'
+   AND v.blob_hash = a.payload->'structured_source'->>'blob_sha256'
+   AND a.payload->'structured_source'->>'family' = 'schedule'
+   AND a.payload->'structured_source'->'health_use'->>'role' = 'schedule_baseline'
+"""
+
+_TIMING_CONFIRMATION_CURRENT = ("""
+(p.timing_confirmed_at IS NOT NULL AND p.need_activity_link_event_id IS NOT NULL
+ AND EXISTS (SELECT 1 FROM project_events le
+              WHERE le.event_id = p.need_activity_link_event_id
+                AND le.tenant_id = p.tenant_id AND le.project_id = p.project_id
+                -- Y el evento tiene que ser el vínculo aprobado del cronograma que publica el
+                -- servicio, no otro evento del proyecto con un payload parecido.
+                AND le.event_type = 'schedule.wbs_link_approved'
+                AND (le.payload->>'wbs_node_id')::uuid = p.wbs_node_id
+                AND (le.payload->>'wbs_baseline_id')::uuid = b.id
+                AND le.source_revision_id IN (SELECT receipt.document_revision_id
+                                                FROM (_RECEIPT_) AS receipt))
+ -- Y el cronograma aprobado vigente tiene que ser exactamente uno: si el proyecto tiene dos
+ -- líneas base aprobadas, el servicio que confirma se niega y el plan tampoco da la fecha.
+ AND 1 = (SELECT count(*) FROM (_RECEIPT_) AS receipt))
+""").replace("_RECEIPT_", _APPROVED_SCHEDULE_RECEIPT)
+
+_PACKAGE_ROWS = ("""
 SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                    p.wbs_node_id, n.code AS wbs_code, n.name AS wbs_name, b.id AS baseline_id, b.baseline_no,
                    p.required_on_site, p.timing_confirmed_at, p.timing_confirmed_by,
                    p.route_order_evidence_origin, p.route_order_evidence_ref,
+                   -- La confirmación solo vale mientras el vínculo que la sostiene siga siendo
+                   -- el de este nodo y esta línea base: si el cronograma se re-aprueba o el
+                   -- paquete cambia de nodo, la fecha antigua deja de darse por buena.
+                   __TIMING_CONFIRMATION_CURRENT__
+                       AS timing_confirmation_current,
                    -- El plazo no se suma aquí: se calcula con el orden guardado de las etapas.
                    (SELECT jsonb_agg(jsonb_build_object(
                         'stage', s.stage, 'calendar_days', s.calendar_days,
@@ -69,7 +122,7 @@ SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
             ) e ON true
             WHERE p.tenant_id=:tenant AND p.project_id=:project
                 AND (CAST(:package AS uuid) IS NULL OR p.id=:package)
-"""
+""").replace("__TIMING_CONFIRMATION_CURRENT__", _TIMING_CONFIRMATION_CURRENT)
 _COST_ROWS_QUERY = """
 SELECT p.id AS package_id, p.amount::text AS package_amount, p.amount_currency AS package_currency,
        l.role, l.item_code, f.amount::text AS line_amount, parent.item_code AS parent_item_code,
@@ -141,6 +194,29 @@ FROM budget_forecast_lines
 WHERE tenant_id = :tenant AND project_id = :project AND role = 'contracted'
 ORDER BY item_code
 """)
+
+
+_TIMING_ROW = ("""
+WITH current_wbs AS (
+    SELECT id, baseline_no FROM wbs_baselines WHERE tenant_id=:tenant AND project_id=:project
+    ORDER BY baseline_no DESC LIMIT 1
+)
+SELECT p.id, p.wbs_node_id, b.id AS baseline_id, p.required_on_site,
+       p.need_activity_key, p.need_activity_locator, p.need_activity_link_event_id,
+       p.route_order_evidence_origin, p.route_order_evidence_ref,
+       p.timing_confirmed_at, p.timing_confirmed_by, p.timing_version,
+       __TIMING_CONFIRMATION_CURRENT__ AS timing_confirmation_current,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object(
+            'stage', s.stage, 'calendar_days', s.calendar_days,
+            'evidence_origin', s.evidence_origin, 'evidence_ref', s.evidence_ref,
+            'predecessors', s.predecessors) ORDER BY s.stage)
+           FROM procurement_package_route_steps s
+          WHERE s.tenant_id=p.tenant_id AND s.project_id=p.project_id AND s.package_id=p.id),
+        '[]'::jsonb) AS route_steps
+FROM procurement_packages p
+CROSS JOIN current_wbs b
+WHERE p.id=:package AND p.tenant_id=:tenant AND p.project_id=:project
+""").replace("__TIMING_CONFIRMATION_CURRENT__", _TIMING_CONFIRMATION_CURRENT)
 
 
 class PackagePlanRepository:
@@ -228,6 +304,64 @@ class PackagePlanRepository:
                "effective_on": effective_on, "actor": actor_id})
         row = result.mappings().one_or_none()
         return dict(row) if row is not None else None
+
+    # --- Plazo del paquete: escritura y confirmación (ADR-037 D3/D4, #1620) -------------
+
+    async def read_timing(self, package_id: UUID) -> dict[str, Any] | None:
+        """El plazo guardado tal cual, con sus etapas y su versión, o None si no hay paquete."""
+
+        result = await self.db.execute(text(_TIMING_ROW), {**self.scope, "package": package_id})
+        row = result.mappings().one_or_none()
+        return dict(row) if row is not None else None
+
+    async def save_timing(
+        self, package_id: UUID, *, expected_version: int, values: Mapping[str, Any],
+        steps: Sequence[Mapping[str, Any]], actor_id: UUID,
+        confirmed_at: datetime | None = None, confirmed_by: UUID | None = None,
+    ) -> bool:
+        """Guarda una revisión del plazo. False si la versión cambió desde que se leyó.
+
+        La cabecera se actualiza en una sola sentencia con la versión esperada en el WHERE:
+        si otra edición se adelantó, no se toca ninguna fila y el llamante responde 409. Las
+        etapas se reemplazan en la misma transacción, así que nunca hay cabecera y etapas de
+        revisiones distintas.
+        """
+
+        await self.db.execute(text(
+            "SELECT id FROM projects WHERE tenant_id=:tenant AND id=:project FOR KEY SHARE"
+        ), self.scope)
+        changed = await self.db.scalar(text("""
+            UPDATE procurement_packages
+               SET required_on_site = :required_on_site,
+                   need_activity_key = :need_activity_key,
+                   need_activity_locator = :need_activity_locator,
+                   need_activity_link_event_id = :need_activity_link_event_id,
+                   route_order_evidence_origin = :order_origin,
+                   route_order_evidence_ref = :order_ref,
+                   timing_confirmed_at = :confirmed_at,
+                   timing_confirmed_by = :confirmed_by,
+                   timing_version = :new_version
+             WHERE id = :package AND tenant_id = :tenant AND project_id = :project
+               AND timing_version = :expected_version
+            RETURNING id
+        """), {**self.scope, "package": package_id, "expected_version": expected_version,
+               "new_version": expected_version + 1, **values,
+               "confirmed_at": confirmed_at, "confirmed_by": confirmed_by})
+        if changed is None:
+            return False
+        await self.db.execute(text("""
+            DELETE FROM procurement_package_route_steps
+            WHERE tenant_id=:tenant AND project_id=:project AND package_id=:package
+        """), {**self.scope, "package": package_id})
+        if steps:
+            await self.db.execute(text("""
+                INSERT INTO procurement_package_route_steps
+                    (id, tenant_id, project_id, package_id, stage, calendar_days,
+                     evidence_origin, evidence_ref, predecessors, recorded_by)
+                VALUES (:id, :tenant, :project, :package, :stage, :calendar_days,
+                        :evidence_origin, :evidence_ref, :predecessors, :recorded_by)
+            """), [{**self.scope, "package": package_id, "recorded_by": actor_id, **step} for step in steps])
+        return True
 
     # --- Approved cost baseline and purchased amount (C2 entrega 2b) -------------------
 

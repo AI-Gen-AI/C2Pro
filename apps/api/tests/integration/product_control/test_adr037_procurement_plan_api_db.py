@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from src.core.auth.models import UserRole
 from src.documents.adapters.storage.local_file_storage_service import LocalFileStorageService
 from src.procurement.adapters.http import package_plan_router as plan
+from tests.integration.product_control.approved_schedule_fixture import approved_schedule
 from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
     SCRATCH_DSN,
     _alembic,
@@ -405,7 +406,7 @@ async def test_plan_reads_packages_and_amounts_from_one_snapshot(monkeypatch, tm
         await _drop_scratch_database()
 
 
-async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(monkeypatch):
+async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(monkeypatch, tmp_path):
     """La banda «Justo» depende de un dato guardado, no de un cálculo del camino crítico."""
 
     assert SCRATCH_DSN
@@ -484,14 +485,23 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
                     """), {"id": uuid4(), "tenant": owner.tenant, "project": owner.project,
                            "package": package["id"], "stage": stage, "days": days,
                            "predecessors": predecessors, "actor": owner.author.user_id})
+                # Una confirmación siempre se apoya en un vínculo aprobado: sin él, el plan
+                # deja de dar la fecha por buena, que es la regla que se prueba aquí al lado.
+                approved = await approved_schedule(
+                    db, sessionmaker, tmp_path, tenant=owner.tenant, project=owner.project,
+                    actor=owner.author.user_id, node=UUID(package["wbs"]["node_id"]),
+                    baseline=UUID(package["wbs"]["baseline_id"]),
+                )
+                link_event = approved["link_event_id"]
                 await db.execute(text("""
                     UPDATE procurement_packages
                     SET required_on_site = :on_site, timing_confirmed_at = now(), timing_confirmed_by = :actor,
                         route_order_evidence_origin = 'user_confirmed',
-                        route_order_evidence_ref = 'confirmacion sintetica'
+                        route_order_evidence_ref = 'confirmacion sintetica',
+                        need_activity_link_event_id = :link
                     WHERE id = :package
                 """), {"on_site": today + timedelta(days=45), "actor": owner.author.user_id,
-                       "package": package["id"]})
+                       "package": package["id"], "link": link_event})
                 await db.commit()
 
             plan_url = f"/projects/{owner.project}/procurement-plan"

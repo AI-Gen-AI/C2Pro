@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from src.core.auth.models import UserRole
 from src.procurement.adapters.http import package_plan_router as plan
+from tests.integration.product_control.approved_schedule_fixture import approved_schedule
 from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
     SCRATCH_DSN,
     _alembic,
@@ -35,7 +36,7 @@ pytestmark = [
 ]
 
 
-async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch):
+async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch, tmp_path):
     assert SCRATCH_DSN
     await _recreate_scratch_database()
     engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
@@ -72,7 +73,7 @@ async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
             path = f"/projects/{owner.project}/procurement-plan"
             created = {}
-            for reference, node in (("PKG-TIGHT", nodes["2"]), ("PKG-LATE", nodes["1.1"]), ("PKG-OPEN", nodes["1"])):
+            for reference, node in (("PKG-TIGHT", nodes["2"]), ("PKG-LATE", nodes["2"]), ("PKG-OPEN", nodes["1"])):
                 response = await http.post(path + "/packages", json={
                     "reference": reference, "name": f"Paquete {reference}", "wbs_node_id": str(node),
                 })
@@ -84,22 +85,38 @@ async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch):
                     text("SELECT set_config('app.current_tenant', :tenant, true)"),
                     {"tenant": str(owner.tenant)},
                 )
+                # Un solo cronograma aprobado en el proyecto y un vínculo por paquete: es la
+                # regla del servicio que confirma (una única línea base aprobada).
+                baseline_row = await db.execute(text(
+                    "SELECT id FROM wbs_baselines WHERE tenant_id = :tenant AND project_id = :project"
+                    " ORDER BY baseline_no DESC LIMIT 1"
+                ), {"tenant": owner.tenant, "project": owner.project})
+                approved = await approved_schedule(
+                    db, sessions, tmp_path, tenant=owner.tenant, project=owner.project,
+                    actor=editor.user_id, node=nodes["2"], baseline=baseline_row.scalar_one(),
+                )
                 # PKG-TIGHT: 40 días de cadena más los 15 del ciclo de compra del proyecto (el
                 # valor por defecto de la migración 20261230_0004), con fecha en obra confirmada:
                 # el límite queda en 5 días. PKG-LATE: la misma evidencia con la obra ya pasada.
                 for reference, on_site in (("PKG-TIGHT", today + timedelta(days=60)),
                                            ("PKG-LATE", today - timedelta(days=5))):
                     package = created[reference]
+                    # La confirmación se apoya en un vínculo aprobado del nodo y la línea base
+                    # del paquete: sin él, el plan ya no da la fecha por buena.
+                    # Un cronograma aprobado de verdad por cada nodo: el vínculo tiene que
+                    # apuntar a la revisión que sigue siendo la aprobada de su documento.
+                    link_event = approved["link_event_id"]
                     await db.execute(text("""
                         UPDATE procurement_packages
                         SET required_on_site = :on_site, timing_confirmed_at = :confirmed_at,
                             timing_confirmed_by = :confirmed_by,
                             route_order_evidence_origin = 'user_confirmed',
-                            route_order_evidence_ref = 'dossier sintético'
+                            route_order_evidence_ref = 'dossier sintético',
+                            need_activity_link_event_id = :link
                         WHERE tenant_id = :tenant AND project_id = :project AND id = :package
                     """), {"on_site": on_site, "confirmed_at": datetime.now(UTC),
                            "confirmed_by": editor.user_id, "tenant": owner.tenant,
-                           "project": owner.project, "package": package})
+                           "project": owner.project, "package": package, "link": link_event})
                     # El recorrido va completo y con su orden guardado: sin él el plan no calcula
                     # plazo (no suma etapas en serie a ciegas). Las tres etapas que no aplican van
                     # a 0 días, así que la cadena sigue siendo de 40.

@@ -40,6 +40,8 @@ def _snapshot(**package: object) -> dict[str, object]:
         "required_on_site": None,
         "timing_confirmed_at": None,
         "timing_confirmed_by": None,
+        # El vínculo que sostiene la confirmación sigue siendo el de este nodo y línea base.
+        "timing_confirmation_current": True,
         "route_order_evidence_origin": None,
         "route_order_evidence_ref": None,
         # Etapas guardadas con su orden y ciclo de compra del proyecto (D4, por defecto 15).
@@ -224,3 +226,28 @@ def test_el_snapshot_del_jsonb_trae_la_fecha_y_la_marca_como_texto():
         standard, project_id=PROJECT, as_of=date(2027, 1, 5),
     ).deadlines
     assert standard_deadline.band is not None and standard_deadline.band.value == "on_time"
+
+
+def test_las_consultas_del_plan_llevan_el_predicado_sustituido_y_sin_marcadores():
+    """El predicado se compone al definir cada consulta, no al final del módulo.
+
+    Cuando la sustitución se hacía al final, las sentencias que de verdad se ejecutan se
+    quedaban con el marcador literal y PostgreSQL respondía «column ... does not exist».
+    """
+
+    from src.procurement.adapters.persistence import package_plan_repository as repository
+
+    for nombre, sql in (
+        ("_PACKAGE_ROWS", repository._PACKAGE_ROWS),
+        ("_TIMING_ROW", repository._TIMING_ROW),
+        ("_READ_PACKAGES", repository._READ_PACKAGES.text),
+        ("_TREE_AND_PACKAGES", repository._TREE_AND_PACKAGES.text),
+    ):
+        assert "__TIMING_CONFIRMATION_CURRENT__" not in sql, nombre
+        assert "_RECEIPT_" not in sql, nombre
+        assert "timing_confirmation_current" in sql or nombre == "_TREE_AND_PACKAGES", nombre
+        # Un paréntesis suelto fue justo lo que rompió la lectura: se comprueba el equilibrio.
+        assert sql.count("(") == sql.count(")"), nombre
+    # Y la regla es la del servicio que confirma: papel de línea base y una sola en el proyecto.
+    assert "'schedule_baseline'" in repository._TIMING_ROW
+    assert "count(*)" in repository._TIMING_ROW
