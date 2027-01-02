@@ -80,51 +80,51 @@ type AlertRecord = {
 const ALERT_TEMPLATES: AlertTemplate[] = [
   {
     id: 'executive-escalation',
-    name: 'Executive Escalation',
-    summary: 'Escalate critical alert clusters for executive response and decision support.',
-    responseWindow: 'First response in 2 hours',
-    owners: ['Program Director', 'Claims Lead', 'Commercial Control'],
-    assets: ['Board Brief', 'Mitigation Timeline', 'Decision Memo'],
+    name: 'Escalado a dirección',
+    summary: 'Escala los grupos de alertas críticas para que dirección responda y decida.',
+    responseWindow: 'Primera respuesta en 2 horas',
+    owners: ['Director de programa', 'Responsable de reclamaciones', 'Control comercial'],
+    assets: ['Nota para el consejo', 'Cronograma de mitigación', 'Memorando de decisión'],
   },
   {
     id: 'compliance-sweep',
-    name: 'Compliance Sweep',
-    summary: 'Prepare a cross-project compliance remediation review.',
-    responseWindow: 'Same-day regulatory checkpoint',
-    owners: ['Compliance Lead', 'Document Control', 'Site Operations'],
-    assets: ['Coverage Audit', 'Regulatory Log', 'Corrective Action Pack'],
+    name: 'Revisión de cumplimiento',
+    summary: 'Prepara una revisión de subsanación de cumplimiento entre proyectos.',
+    responseWindow: 'Control regulatorio el mismo día',
+    owners: ['Responsable de cumplimiento', 'Control documental', 'Operación en obra'],
+    assets: ['Auditoría de cobertura', 'Registro regulatorio', 'Paquete de acciones correctivas'],
   },
   {
     id: 'sla-recovery',
-    name: 'SLA Recovery',
-    summary: 'Coordinate service recovery for operational alerts that threaten delivery commitments.',
-    responseWindow: 'Recovery plan within 4 hours',
-    owners: ['Operations Manager', 'Vendor Lead', 'Customer Success'],
-    assets: ['Recovery Board', 'Escalation Matrix', 'Service Notes'],
+    name: 'Recuperación del SLA',
+    summary: 'Coordina la recuperación del servicio ante alertas operativas que amenazan los compromisos de entrega.',
+    responseWindow: 'Plan de recuperación en 4 horas',
+    owners: ['Jefe de operaciones', 'Responsable de proveedores', 'Éxito del cliente'],
+    assets: ['Panel de recuperación', 'Matriz de escalado', 'Notas de servicio'],
   },
 ];
 
 const DEFAULT_ALERT_RULES: AlertRuleConfig[] = [
   {
     id: 'schedule-drift',
-    name: 'Schedule Drift',
-    description: 'Flag delivery plans that move beyond the accepted response window.',
+    name: 'Desviación del cronograma',
+    description: 'Señala los planes de entrega que se salen del plazo de respuesta aceptado.',
     enabled: true,
     threshold: 7,
     severity: 'Critical',
   },
   {
     id: 'budget-deviation',
-    name: 'Budget Deviation',
-    description: 'Raise an alert when committed cost exposure exceeds the allowed variance.',
+    name: 'Desviación del presupuesto',
+    description: 'Genera una alerta cuando el coste comprometido supera la variación permitida.',
     enabled: true,
     threshold: 10,
     severity: 'High',
   },
   {
     id: 'approval-gap',
-    name: 'Approval Gap',
-    description: 'Escalate missing ownership or sign-off on required workflow gates.',
+    name: 'Aprobaciones pendientes',
+    description: 'Escala la falta de responsable o de firma en los hitos obligatorios del flujo.',
     enabled: true,
     threshold: 3,
     severity: 'Medium',
@@ -137,6 +137,18 @@ const DEFAULT_ALERT_SUBSCRIPTIONS: AlertSubscriptionConfig = {
   slackEnabled: false,
   slackChannel: '',
 };
+
+/** Etiqueta en español de la severidad, que llega del API en inglés. */
+const SEVERITY_LABEL: Record<string, string> = {
+  Critical: 'Crítica',
+  High: 'Alta',
+  Medium: 'Media',
+  Low: 'Baja',
+};
+
+function severityLabel(severity: string): string {
+  return SEVERITY_LABEL[severity] ?? severity;
+}
 
 function getMinNotesLength(severity: string): number {
   switch (severity) {
@@ -176,7 +188,7 @@ function getAlertSla(alert: Record<string, unknown>): AlertWithSla {
   if (!dueAt || Number.isNaN(dueAt.getTime())) {
     return {
       dueAt: null,
-      statusLabel: 'SLA pending timestamp',
+      statusLabel: 'SLA sin fecha de vencimiento',
       tone: 'bg-muted text-muted-foreground',
     };
   }
@@ -185,7 +197,7 @@ function getAlertSla(alert: Record<string, unknown>): AlertWithSla {
   if (status === 'Resolved') {
     return {
       dueAt,
-      statusLabel: 'Resolved within SLA',
+      statusLabel: 'Resuelto dentro del SLA',
       tone: 'bg-green-100 text-green-700',
     };
   }
@@ -195,14 +207,14 @@ function getAlertSla(alert: Record<string, unknown>): AlertWithSla {
     const overdueHours = Math.floor(overdueMs / (60 * 60 * 1000));
     return {
       dueAt,
-      statusLabel: `Overdue by ${overdueHours}h`,
+      statusLabel: `Vencido hace ${overdueHours} h`,
       tone: 'bg-red-100 text-red-700',
     };
   }
 
   return {
     dueAt,
-    statusLabel: `Due ${formatUtcDate(dueAt)}`,
+    statusLabel: `Vence el ${formatUtcDate(dueAt)}`,
     tone: 'bg-amber-100 text-amber-800',
   };
 }
@@ -211,10 +223,10 @@ export default function AlertsPage() {
   const { alerts, loading, error } = useAlerts();
   const [alertsState, setAlertsState] = useState<AlertRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [projectFilter, setProjectFilter] = useState('All Projects');
-  const [typeFilter, setTypeFilter] = useState('All Types');
-  const [severityFilter, setSeverityFilter] = useState('All Severity');
-  const [statusFilter, setStatusFilter] = useState('All Status');
+  const [projectFilter, setProjectFilter] = useState('Todos los proyectos');
+  const [typeFilter, setTypeFilter] = useState('Todos los tipos');
+  const [severityFilter, setSeverityFilter] = useState('Todas las severidades');
+  const [statusFilter, setStatusFilter] = useState('Todos los estados');
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [rulesDialogOpen, setRulesDialogOpen] = useState(false);
   const [subscriptionsDialogOpen, setSubscriptionsDialogOpen] = useState(false);
@@ -442,7 +454,7 @@ export default function AlertsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Loading alerts…
+        Cargando las alertas…
       </div>
     );
   }
@@ -462,15 +474,15 @@ export default function AlertsPage() {
       alert.project.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (alert.project_id ?? '').toLowerCase().includes(searchQuery.toLowerCase());
     const matchesProject =
-      projectFilter === 'All Projects' ||
+      projectFilter === 'Todos los proyectos' ||
       alert.project === projectFilter ||
       alert.project_id === projectFilter;
     const matchesType =
-      typeFilter === 'All Types' || alert.type === typeFilter;
+      typeFilter === 'Todos los tipos' || alert.type === typeFilter;
     const matchesSeverity =
-      severityFilter === 'All Severity' || alert.severity === severityFilter;
+      severityFilter === 'Todas las severidades' || alert.severity === severityFilter;
     const matchesStatus =
-      statusFilter === 'All Status' || alert.status === statusFilter;
+      statusFilter === 'Todos los estados' || alert.status === statusFilter;
     return matchesSearch && matchesProject && matchesType && matchesSeverity && matchesStatus;
   });
   const severityCounts = alertsState.reduce<Record<string, number>>((acc, alert) => {
@@ -491,35 +503,35 @@ export default function AlertsPage() {
     (statusCounts["Open"] ?? 0) + (statusCounts["In Progress"] ?? 0);
   const overdueCount = alertsWithSla.filter(
     ({ alert, sla }) =>
-      alert.status !== 'Resolved' && sla.statusLabel.startsWith('Overdue by'),
+      alert.status !== 'Resolved' && sla.statusLabel.startsWith('Vencido hace'),
   ).length;
   const analyticsCards = [
     {
-      title: "Critical",
-      value: `${severityCounts["Critical"] ?? 0} active`,
-      detail: "Highest-severity alerts in current workspace.",
+      title: "Críticas",
+      value: `${severityCounts["Critical"] ?? 0} activas`,
+      detail: "Alertas de mayor severidad en el espacio de trabajo actual.",
       tone: "border-red-200 bg-red-50/40 text-red-900",
     },
     {
-      title: "Open Alerts",
-      value: `${openCount} currently require action`,
-      detail: "Includes open and in-progress remediation work.",
+      title: "Alertas abiertas",
+      value: `${openCount} requieren acción ahora`,
+      detail: "Incluye el trabajo de subsanación abierto y en curso.",
       tone: "border-slate-200 bg-slate-50/70 text-slate-900",
     },
     {
-      title: "Top Impacted Project",
-      value: topProjectEntry?.[0] ?? "No alerts in scope",
+      title: "Proyecto más afectado",
+      value: topProjectEntry?.[0] ?? "Ninguna alerta en el ámbito",
       detail: topProjectEntry
-        ? `${topProjectEntry[1]} alerts in current scope`
-        : "Adjust filters to inspect alert concentrations.",
+        ? `${topProjectEntry[1]} alertas en el ámbito actual`
+        : "Ajusta los filtros para ver dónde se concentran las alertas.",
       tone: "border-amber-200 bg-amber-50/40 text-amber-950",
     },
     {
-      title: "SLA Violations",
-      value: `${overdueCount} overdue`,
+      title: "Incumplimientos de SLA",
+      value: `${overdueCount} vencidas`,
       detail: overdueCount
-        ? "Alerts that have exceeded the current severity response window."
-        : "No active SLA violations in the current workspace scope.",
+        ? "Alertas que han superado el plazo de respuesta de su severidad."
+        : "No hay incumplimientos de SLA activos en el ámbito actual.",
       tone: "border-rose-200 bg-rose-50/40 text-rose-950",
     },
   ];
@@ -537,33 +549,33 @@ export default function AlertsPage() {
       {/* Header */}
       <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div className="space-y-1">
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">Alerts Center</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Centro de alertas</h1>
           <p className="text-sm text-muted-foreground">
-            Monitor and manage all project alerts
+            Vigila y gestiona todas las alertas del proyecto
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <span className="rounded-full border bg-background/95 px-3 py-1 text-xs font-medium text-foreground shadow-sm">
-              {activeRuleCount} active rules
+              {activeRuleCount} reglas activas
             </span>
             <span className="rounded-full border bg-background/95 px-3 py-1 text-xs text-muted-foreground shadow-sm">
               {activeSubscriptionCount > 0
-                ? `${activeSubscriptionCount} active subscriptions`
-                : 'No active subscriptions'}
+                ? `${activeSubscriptionCount} suscripciones activas`
+                : 'Sin suscripciones activas'}
             </span>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 xl:justify-end">
           <Button variant="outline" className="rounded-xl bg-background/95 shadow-sm" onClick={openSubscriptionsDialog}>
-            Subscriptions
+            Suscripciones
           </Button>
           <Button variant="outline" className="rounded-xl bg-background/95 shadow-sm" onClick={openRulesDialog}>
-            Alert Rules
+            Reglas de alerta
           </Button>
           <Button variant="outline" className="rounded-xl bg-background/95 shadow-sm" onClick={() => setTemplateDialogOpen(true)}>
-            Alert Templates
+            Plantillas de alerta
           </Button>
           <Button className="rounded-xl shadow-sm">
-            + New Alert
+            + Nueva alerta
           </Button>
         </div>
       </div>
@@ -592,18 +604,18 @@ export default function AlertsPage() {
         <div className="relative flex-1 min-w-[260px]">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search alerts..."
+            placeholder="Buscar alertas..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="h-11 rounded-xl border-border/80 bg-background/95 pl-9"
           />
         </div>
         <Select value={projectFilter} onValueChange={setProjectFilter}>
-          <SelectTrigger className="h-11 w-[240px] rounded-xl border-border/80 bg-background/95 shadow-sm" aria-label="Project filter">
-            <SelectValue placeholder="All Projects" />
+          <SelectTrigger className="h-11 w-[240px] rounded-xl border-border/80 bg-background/95 shadow-sm" aria-label="Filtro por proyecto">
+            <SelectValue placeholder="Todos los proyectos" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="All Projects">All Projects</SelectItem>
+            <SelectItem value="Todos los proyectos">Todos los proyectos</SelectItem>
             {projectOptions.map((project) => (
               <SelectItem key={project.value} value={project.value}>
                 {project.label}
@@ -612,11 +624,11 @@ export default function AlertsPage() {
           </SelectContent>
         </Select>
         <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="h-11 w-[180px] rounded-xl border-border/80 bg-background/95 shadow-sm" aria-label="Type filter">
-            <SelectValue placeholder="All Types" />
+          <SelectTrigger className="h-11 w-[180px] rounded-xl border-border/80 bg-background/95 shadow-sm" aria-label="Filtro por tipo">
+            <SelectValue placeholder="Todos los tipos" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="All Types">All Types</SelectItem>
+            <SelectItem value="Todos los tipos">Todos los tipos</SelectItem>
             {typeOptions.map((type) => (
               <SelectItem key={type} value={type}>
                 {type}
@@ -625,26 +637,26 @@ export default function AlertsPage() {
           </SelectContent>
         </Select>
         <Select value={severityFilter} onValueChange={setSeverityFilter}>
-          <SelectTrigger className="h-11 w-[180px] rounded-xl border-border/80 bg-background/95 shadow-sm" aria-label="Severity filter">
-            <SelectValue placeholder="All Severity" />
+          <SelectTrigger className="h-11 w-[180px] rounded-xl border-border/80 bg-background/95 shadow-sm" aria-label="Filtro por severidad">
+            <SelectValue placeholder="Todas las severidades" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="All Severity">All Severity</SelectItem>
-            <SelectItem value="Critical">Critical</SelectItem>
-            <SelectItem value="High">High</SelectItem>
-            <SelectItem value="Medium">Medium</SelectItem>
-            <SelectItem value="Low">Low</SelectItem>
+            <SelectItem value="Todas las severidades">Todas las severidades</SelectItem>
+            <SelectItem value="Critical">Crítica</SelectItem>
+            <SelectItem value="High">Alta</SelectItem>
+            <SelectItem value="Medium">Media</SelectItem>
+            <SelectItem value="Low">Baja</SelectItem>
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-11 w-[180px] rounded-xl border-border/80 bg-background/95 shadow-sm" aria-label="Status filter">
-            <SelectValue placeholder="All Status" />
+          <SelectTrigger className="h-11 w-[180px] rounded-xl border-border/80 bg-background/95 shadow-sm" aria-label="Filtro por estado">
+            <SelectValue placeholder="Todos los estados" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="All Status">All Status</SelectItem>
-            <SelectItem value="Open">Open</SelectItem>
-            <SelectItem value="In Progress">In Progress</SelectItem>
-            <SelectItem value="Resolved">Resolved</SelectItem>
+            <SelectItem value="Todos los estados">Todos los estados</SelectItem>
+            <SelectItem value="Open">Abierta</SelectItem>
+            <SelectItem value="In Progress">En curso</SelectItem>
+            <SelectItem value="Resolved">Resuelta</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -653,13 +665,13 @@ export default function AlertsPage() {
       {selectedAlertIds.length > 0 ? (
         <section className="flex items-center justify-between rounded-2xl border bg-background/85 px-4 py-3 shadow-sm">
           <div className="text-sm font-medium">
-            {selectedAlertIds.length} alerts selected
+            {selectedAlertIds.length} alertas seleccionadas
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" className="rounded-xl bg-background/95 shadow-sm" onClick={() => setSelectedAlertIds([])}>
-              Clear Selection
+              Quitar selección
             </Button>
-            <Button className="rounded-xl shadow-sm" onClick={openBulkResolveDialog}>Bulk Resolve</Button>
+            <Button className="rounded-xl shadow-sm" onClick={openBulkResolveDialog}>Resolver en bloque</Button>
           </div>
         </section>
       ) : null}
@@ -671,25 +683,25 @@ export default function AlertsPage() {
             <thead className="border-b bg-muted/30">
               <tr>
                 <th className="w-12 p-4">
-                  <Checkbox aria-label="Select all alerts" />
+                  <Checkbox aria-label="Seleccionar todas las alertas" />
                 </th>
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">ID</th>
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Severity
+                  Severidad
                 </th>
-                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Type</th>
-                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Title</th>
+                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Tipo</th>
+                <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Título</th>
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Project
+                  Proyecto
                 </th>
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Status
+                  Estado
                 </th>
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                   SLA
                 </th>
                 <th className="px-4 py-4 text-left text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Actions
+                  Acciones
                 </th>
               </tr>
             </thead>
@@ -701,7 +713,7 @@ export default function AlertsPage() {
                 >
                   <td className="p-4">
                     <Checkbox
-                      aria-label={`Select alert ${alert.id}`}
+                      aria-label={`Seleccionar la alerta ${alert.id}`}
                       checked={selectedAlertIds.includes(alert.id)}
                       onCheckedChange={(checked) =>
                         toggleAlertSelection(alert.id, checked === true)
@@ -716,7 +728,7 @@ export default function AlertsPage() {
                       variant="outline"
                       className={`rounded-full border px-2.5 py-1 shadow-sm ${getSeverityColor(alert.severity)}`}
                     >
-                      {alert.severity}
+                      {severityLabel(alert.severity)}
                     </Badge>
                   </td>
                   <td className="px-4 py-4 text-sm">{alert.type}</td>
@@ -746,7 +758,7 @@ export default function AlertsPage() {
                       <Badge className={`rounded-full px-2.5 py-1 shadow-sm ${sla.tone}`}>{sla.statusLabel}</Badge>
                         {sla.dueAt ? (
                           <div className="text-xs text-muted-foreground">
-                            Due {formatUtcDate(sla.dueAt)}
+                            Vence el {formatUtcDate(sla.dueAt)}
                           </div>
                         ) : null}
                         {alert.sla_policy_name ? (
@@ -762,7 +774,7 @@ export default function AlertsPage() {
                         variant="outline"
                         size="sm"
                         className="rounded-xl bg-background/95 shadow-sm"
-                        aria-label={`View alert ${alert.id}`}
+                        aria-label={`Ver la alerta ${alert.id}`}
                         onClick={() => openDetailDialog(alert as AlertRecord)}
                       >
                         <Eye className="h-4 w-4" />
@@ -771,7 +783,7 @@ export default function AlertsPage() {
                         variant="outline"
                         size="sm"
                         className="rounded-xl bg-background/95 shadow-sm"
-                        aria-label={`Resolve alert ${alert.id}`}
+                        aria-label={`Resolver la alerta ${alert.id}`}
                         onClick={() => openResolveDialog(alert as AlertRecord)}
                       >
                         <Check className="h-4 w-4" />
@@ -788,9 +800,9 @@ export default function AlertsPage() {
       <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
         <DialogContent className="border-border/80 bg-background/95 p-6 shadow-2xl backdrop-blur-md sm:max-w-3xl sm:rounded-2xl">
           <DialogHeader className="rounded-2xl border bg-muted/35 px-4 py-4">
-            <DialogTitle>Alert Templates</DialogTitle>
+            <DialogTitle>Plantillas de alerta</DialogTitle>
             <DialogDescription>
-              Start from an alert response template
+              Parte de una plantilla de respuesta a alertas
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 md:grid-cols-[1.1fr_1.4fr]">
@@ -833,7 +845,7 @@ export default function AlertsPage() {
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div className="rounded-xl border bg-background/90 p-4 shadow-sm">
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Response Window
+                      Plazo de respuesta
                     </div>
                     <div className="mt-2 text-sm font-medium">
                       {selectedTemplate.responseWindow}
@@ -841,7 +853,7 @@ export default function AlertsPage() {
                   </div>
                   <div className="rounded-xl border bg-background/90 p-4 shadow-sm">
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Core Owners
+                      Responsables principales
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {selectedTemplate.owners.map((owner) => (
@@ -855,7 +867,7 @@ export default function AlertsPage() {
 
                 <div className="mt-5">
                   <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    Template Assets
+                    Documentos de la plantilla
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {selectedTemplate.assets.map((asset) => (
@@ -870,10 +882,10 @@ export default function AlertsPage() {
           </div>
           <DialogFooter className="gap-2 rounded-2xl border bg-background/80 px-4 py-4">
             <Button className="rounded-xl" variant="outline" onClick={() => setTemplateDialogOpen(false)}>
-              Close
+              Cerrar
             </Button>
             <Button className="rounded-xl" onClick={() => setTemplateDialogOpen(false)}>
-              Use Template
+              Usar plantilla
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -890,9 +902,9 @@ export default function AlertsPage() {
       >
         <DialogContent className="border-border/80 bg-background/95 p-6 shadow-2xl backdrop-blur-md sm:max-w-3xl sm:rounded-2xl sm:translate-x-[18%]">
           <DialogHeader className="rounded-2xl border bg-muted/35 px-4 py-4">
-            <DialogTitle>Alert details</DialogTitle>
+            <DialogTitle>Detalle de la alerta</DialogTitle>
             <DialogDescription>
-              Review the selected alert context without leaving the alerts center.
+              Revisa el contexto de la alerta seleccionada sin salir del centro de alertas.
             </DialogDescription>
           </DialogHeader>
 
@@ -918,7 +930,7 @@ export default function AlertsPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <section className="rounded-xl border bg-background/90 p-4 shadow-sm">
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Project
+                      Proyecto
                     </div>
                     <div className="mt-2 text-sm font-medium">
                       {selectedAlertDetail.project}
@@ -926,7 +938,7 @@ export default function AlertsPage() {
                   </section>
                   <section className="rounded-xl border bg-background/90 p-4 shadow-sm">
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Type
+                      Tipo
                     </div>
                     <div className="mt-2 text-sm font-medium">
                       {selectedAlertDetail.type}
@@ -937,32 +949,32 @@ export default function AlertsPage() {
 
               <aside className="rounded-2xl border bg-background/90 p-4 shadow-sm">
                 <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  Status
+                  Estado
                 </div>
                 <div className="mt-2 text-sm font-medium">
-                  Status {selectedAlertDetail.status}
+                  Estado: {selectedAlertDetail.status}
                 </div>
 
                 <div className="mt-5 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  Severity
+                  Severidad
                 </div>
                 <div className="mt-2 text-sm font-medium">
-                  Severity {selectedAlertDetail.severity}
+                  Severidad: {severityLabel(selectedAlertDetail.severity)}
                 </div>
 
                 <div className="mt-5 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  Timeline
+                  Cronología
                 </div>
                 <div className="mt-2 text-sm font-medium">
                   {selectedAlertDetail.created_at || selectedAlertDetail.createdAt
-                    ? `Created ${formatUtcDate(
+                    ? `Creada el ${formatUtcDate(
                         new Date(
                           selectedAlertDetail.created_at ??
                             selectedAlertDetail.createdAt ??
                             '',
                         ),
                       )}`
-                    : 'Created timestamp unavailable'}
+                    : 'Fecha de creación no disponible'}
                 </div>
               </aside>
             </div>
@@ -970,7 +982,7 @@ export default function AlertsPage() {
 
           <DialogFooter className="gap-2 rounded-2xl border bg-background/80 px-4 py-4">
             <Button className="rounded-xl" variant="outline" onClick={() => setDetailDialogOpen(false)}>
-              Close
+              Cerrar
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -979,9 +991,9 @@ export default function AlertsPage() {
       <Dialog open={rulesDialogOpen} onOpenChange={setRulesDialogOpen}>
         <DialogContent className="border-border/80 bg-background/95 p-6 shadow-2xl backdrop-blur-md sm:max-w-3xl sm:rounded-2xl">
           <DialogHeader className="rounded-2xl border bg-muted/35 px-4 py-4">
-            <DialogTitle>Customize alert rules</DialogTitle>
+            <DialogTitle>Personalizar las reglas de alerta</DialogTitle>
             <DialogDescription>
-              Tune the alert triggers used by the current workspace view.
+              Ajusta los disparadores de alerta de la vista actual del espacio de trabajo.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -1006,7 +1018,7 @@ export default function AlertsPage() {
                       )
                     }
                   >
-                    {rule.enabled ? `Disable ${rule.name}` : `Enable ${rule.name}`}
+                    {rule.enabled ? `Desactivar ${rule.name}` : `Activar ${rule.name}`}
                   </Button>
                 </div>
 
@@ -1016,7 +1028,7 @@ export default function AlertsPage() {
                       htmlFor={`${rule.id}-threshold`}
                       className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground"
                     >
-                      {rule.name} threshold
+                      Umbral de {rule.name}
                     </label>
                     <Input
                       id={`${rule.id}-threshold`}
@@ -1041,7 +1053,7 @@ export default function AlertsPage() {
 
                   <div className="space-y-2 rounded-xl border bg-background/90 p-4 shadow-sm">
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Default severity
+                      Severidad por defecto
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {(['Critical', 'High', 'Medium'] as const).map((severity) => (
@@ -1061,7 +1073,7 @@ export default function AlertsPage() {
                             )
                           }
                         >
-                          {severity}
+                          {severityLabel(severity)}
                         </Button>
                       ))}
                     </div>
@@ -1072,9 +1084,9 @@ export default function AlertsPage() {
           </div>
           <DialogFooter className="gap-2 rounded-2xl border bg-background/80 px-4 py-4">
             <Button className="rounded-xl" variant="outline" onClick={() => setRulesDialogOpen(false)}>
-              Cancel
+              Cancelar
             </Button>
-            <Button className="rounded-xl" onClick={saveRules}>Save Rules</Button>
+            <Button className="rounded-xl" onClick={saveRules}>Guardar reglas</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1085,9 +1097,9 @@ export default function AlertsPage() {
       >
         <DialogContent className="border-border/80 bg-background/95 p-6 shadow-2xl backdrop-blur-md sm:max-w-2xl sm:rounded-2xl">
           <DialogHeader className="rounded-2xl border bg-muted/35 px-4 py-4">
-            <DialogTitle>Alert subscriptions</DialogTitle>
+            <DialogTitle>Suscripciones a alertas</DialogTitle>
             <DialogDescription>
-              Choose which channels receive alert notifications for this workspace view.
+              Elige qué canales reciben las notificaciones de alerta en esta vista.
             </DialogDescription>
           </DialogHeader>
 
@@ -1095,9 +1107,9 @@ export default function AlertsPage() {
             <section className="rounded-2xl border bg-muted/25 p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-semibold">Email Notifications</h2>
+                  <h2 className="text-base font-semibold">Notificaciones por correo</h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Send alert digests and escalations to an inbox.
+                    Envía resúmenes y escalados de alertas a un buzón.
                   </p>
                 </div>
                 <Button
@@ -1112,8 +1124,8 @@ export default function AlertsPage() {
                   }
                 >
                   {draftAlertSubscriptions.emailEnabled
-                    ? 'Disable Email Notifications'
-                    : 'Enable Email Notifications'}
+                    ? 'Desactivar las notificaciones por correo'
+                    : 'Activar las notificaciones por correo'}
                 </Button>
               </div>
 
@@ -1122,7 +1134,7 @@ export default function AlertsPage() {
                   htmlFor="alert-subscription-email"
                   className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground"
                 >
-                  Notification email
+                  Correo de notificación
                 </label>
                 <Input
                   id="alert-subscription-email"
@@ -1135,7 +1147,7 @@ export default function AlertsPage() {
                       emailAddress: event.target.value,
                     }))
                   }
-                  placeholder="alerts@company.com"
+                  placeholder="alertas@empresa.com"
                 />
               </div>
             </section>
@@ -1143,9 +1155,9 @@ export default function AlertsPage() {
             <section className="rounded-2xl border bg-muted/25 p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-semibold">Slack Notifications</h2>
+                  <h2 className="text-base font-semibold">Notificaciones en Slack</h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Post alert updates into an operations channel.
+                    Publica las novedades de alertas en un canal de operaciones.
                   </p>
                 </div>
                 <Button
@@ -1160,8 +1172,8 @@ export default function AlertsPage() {
                   }
                 >
                   {draftAlertSubscriptions.slackEnabled
-                    ? 'Disable Slack Notifications'
-                    : 'Enable Slack Notifications'}
+                    ? 'Desactivar las notificaciones en Slack'
+                    : 'Activar las notificaciones en Slack'}
                 </Button>
               </div>
 
@@ -1170,7 +1182,7 @@ export default function AlertsPage() {
                   htmlFor="alert-subscription-slack"
                   className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground"
                 >
-                  Slack channel
+                  Canal de Slack
                 </label>
                 <Input
                   id="alert-subscription-slack"
@@ -1182,7 +1194,7 @@ export default function AlertsPage() {
                       slackChannel: event.target.value,
                     }))
                   }
-                  placeholder="#project-alerts"
+                  placeholder="#alertas-proyecto"
                 />
               </div>
             </section>
@@ -1194,9 +1206,9 @@ export default function AlertsPage() {
               variant="outline"
               onClick={() => setSubscriptionsDialogOpen(false)}
             >
-              Cancel
+              Cancelar
             </Button>
-            <Button className="rounded-xl" onClick={saveSubscriptions}>Save Subscriptions</Button>
+            <Button className="rounded-xl" onClick={saveSubscriptions}>Guardar suscripciones</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1216,14 +1228,14 @@ export default function AlertsPage() {
         <DialogContent className="border-border/80 bg-background/95 p-6 shadow-2xl backdrop-blur-md sm:max-w-xl sm:rounded-2xl">
           <DialogHeader className="rounded-2xl border bg-muted/35 px-4 py-4">
             <DialogTitle>
-              {bulkResolveIds.length > 0 ? 'Bulk resolve alerts' : 'Resolve alert'}
+              {bulkResolveIds.length > 0 ? 'Resolver alertas en bloque' : 'Resolver la alerta'}
             </DialogTitle>
             <DialogDescription>
               {bulkResolveIds.length > 0
-                ? `Apply the shared validation flow to ${bulkResolveIds.length} selected alerts.`
+                ? `Aplica el mismo flujo de validación a ${bulkResolveIds.length} alertas seleccionadas.`
                 : selectedAlert
-                ? `Complete the required validation to resolve ${selectedAlert.id}.`
-                : 'Complete the required validation to resolve this alert.'}
+                ? `Completa la validación obligatoria para resolver la alerta ${selectedAlert.id}.`
+                : 'Completa la validación obligatoria para resolver esta alerta.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -1231,9 +1243,9 @@ export default function AlertsPage() {
             <div className="space-y-4">
               {bulkResolveIds.length > 0 ? (
                 <div className="rounded-xl border bg-muted/25 p-4 text-sm shadow-sm">
-                  <div className="font-medium">{bulkResolveIds.length} selected alerts</div>
+                  <div className="font-medium">{bulkResolveIds.length} alertas seleccionadas</div>
                   <div className="mt-2 text-muted-foreground">
-                    Highest severity in selection: {selectedAlert.severity}
+                    Mayor severidad de la selección: {severityLabel(selectedAlert.severity)}
                   </div>
                 </div>
               ) : null}
@@ -1252,48 +1264,48 @@ export default function AlertsPage() {
               </div>
 
               <div className="space-y-2 rounded-xl border bg-background/90 p-4 shadow-sm">
-                <Label htmlFor="resolution-notes">Resolution notes</Label>
+                <Label htmlFor="resolution-notes">Notas de resolución</Label>
                 <Textarea
                   id="resolution-notes"
                   value={resolutionNotes}
                   onChange={(event) => setResolutionNotes(event.target.value)}
                   rows={4}
-                  placeholder="Document the evidence review and the applied resolution."
+                  placeholder="Deja constancia de la revisión de la evidencia y de la resolución aplicada."
                   className="rounded-xl border-border/80 bg-background/95"
                 />
                 <p className="text-xs text-muted-foreground">
-                  {selectedAlert.severity} alerts require at least{' '}
-                  {getMinNotesLength(selectedAlert.severity)} characters.
+                  Las alertas de severidad {severityLabel(selectedAlert.severity).toLowerCase()} exigen al menos{' '}
+                  {getMinNotesLength(selectedAlert.severity)} caracteres.
                 </p>
                 {(selectedAlert.severity === 'Critical' ||
                   selectedAlert.severity === 'High') ? (
                   <p className="text-sm text-amber-700">
-                    {selectedAlert.severity} alerts require detailed resolution
-                    notes.
+                    Las alertas de severidad {severityLabel(selectedAlert.severity).toLowerCase()} exigen notas
+                    de resolución detalladas.
                   </p>
                 ) : null}
               </div>
 
               {requiresRootCause(selectedAlert.severity) ? (
                 <div className="space-y-2 rounded-xl border bg-background/90 p-4 shadow-sm">
-                  <Label htmlFor="root-cause-trigger">Root cause</Label>
+                  <Label htmlFor="root-cause-trigger">Causa raíz</Label>
                   <Select value={rootCause} onValueChange={setRootCause}>
                     <SelectTrigger
                       id="root-cause-trigger"
-                      aria-label="Root cause"
+                      aria-label="Causa raíz"
                       className="rounded-xl border-border/80 bg-background/95 shadow-sm"
                     >
-                      <SelectValue placeholder="Select root cause category" />
+                      <SelectValue placeholder="Elige la categoría de causa raíz" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="schedule_delay">Schedule Delay</SelectItem>
-                      <SelectItem value="resource_constraint">Resource Constraint</SelectItem>
-                      <SelectItem value="scope_change">Scope Change</SelectItem>
-                      <SelectItem value="external_dependency">External Dependency</SelectItem>
-                      <SelectItem value="technical_issue">Technical Issue</SelectItem>
-                      <SelectItem value="budget_overrun">Budget Overrun</SelectItem>
-                      <SelectItem value="quality_issue">Quality Issue</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
+                      <SelectItem value="schedule_delay">Retraso del cronograma</SelectItem>
+                      <SelectItem value="resource_constraint">Falta de recursos</SelectItem>
+                      <SelectItem value="scope_change">Cambio de alcance</SelectItem>
+                      <SelectItem value="external_dependency">Dependencia externa</SelectItem>
+                      <SelectItem value="technical_issue">Problema técnico</SelectItem>
+                      <SelectItem value="budget_overrun">Desviación del presupuesto</SelectItem>
+                      <SelectItem value="quality_issue">Problema de calidad</SelectItem>
+                      <SelectItem value="other">Otra</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1310,8 +1322,8 @@ export default function AlertsPage() {
                     htmlFor="resolve-alert-confirmation"
                     className="text-sm leading-snug"
                   >
-                    I have reviewed the evidence and confirm this alert can be
-                    resolved.
+                    He revisado la evidencia y confirmo que esta alerta se puede
+                    resolver.
                   </Label>
                 </div>
               ) : null}
@@ -1328,7 +1340,7 @@ export default function AlertsPage() {
                 setBulkResolveIds([]);
               }}
             >
-              Cancel
+              Cancelar
             </Button>
             <Button
               className="rounded-xl"
@@ -1341,7 +1353,7 @@ export default function AlertsPage() {
                 (requiresRootCause(selectedAlert.severity) && !rootCause)
               }
             >
-              Confirm Resolution
+              Confirmar resolución
             </Button>
           </DialogFooter>
         </DialogContent>

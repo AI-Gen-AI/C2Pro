@@ -43,47 +43,47 @@ type AutoAssignSuggestion = {
 };
 
 const raciTypes = {
-  R: { label: 'Responsible', color: 'bg-blue-100 text-blue-700' },
-  A: { label: 'Accountable', color: 'bg-green-100 text-green-700' },
-  C: { label: 'Consulted', color: 'bg-yellow-100 text-yellow-700' },
-  I: { label: 'Informed', color: 'bg-gray-100 text-gray-700' },
+  R: { label: 'Responsable', color: 'bg-blue-100 text-blue-700' },
+  A: { label: 'Aprueba', color: 'bg-green-100 text-green-700' },
+  C: { label: 'Consultado', color: 'bg-yellow-100 text-yellow-700' },
+  I: { label: 'Informado', color: 'bg-gray-100 text-gray-700' },
 };
 
 const RACI_TEMPLATES: RaciTemplate[] = [
   {
     id: 'epc-megaproject',
-    name: 'EPC Megaproject',
-    summary: 'Coordinate multi-package engineering, procurement, and construction accountability.',
-    governanceFocus: 'Integrated package delivery',
-    defaultActivities: ['Package Award', 'Design Freeze', 'Field Coordination'],
-    stakeholderTracks: ['Commercial Board', 'Delivery PMO', 'Contractor Steering'],
+    name: 'Macroproyecto EPC',
+    summary: 'Coordina la responsabilidad de ingeniería, compras y construcción de varios paquetes.',
+    governanceFocus: 'Entrega integrada de paquetes',
+    defaultActivities: ['Adjudicación del paquete', 'Cierre de diseño', 'Coordinación en obra'],
+    stakeholderTracks: ['Comité comercial', 'PMO de entrega', 'Dirección del contratista'],
   },
   {
     id: 'industrial-retrofit',
-    name: 'Industrial Retrofit',
-    summary: 'Balance shutdown planning, safety controls, and phased execution ownership.',
-    governanceFocus: 'Shutdown readiness and execution',
-    defaultActivities: ['Turnaround Planning', 'Isolation Review', 'Commissioning Gate'],
-    stakeholderTracks: ['Plant Operations', 'Maintenance Lead', 'Safety Cell'],
+    name: 'Reforma industrial',
+    summary: 'Equilibra la planificación de paradas, los controles de seguridad y la responsabilidad de la ejecución por fases.',
+    governanceFocus: 'Preparación y ejecución de la parada',
+    defaultActivities: ['Planificación de la parada', 'Revisión de aislamientos', 'Hito de puesta en marcha'],
+    stakeholderTracks: ['Operación de planta', 'Responsable de mantenimiento', 'Célula de seguridad'],
   },
   {
     id: 'public-infrastructure',
-    name: 'Public Infrastructure',
-    summary: 'Deploy a governance-ready RACI model for regulated delivery programs.',
-    governanceFocus: 'Public approvals and stakeholder traceability',
-    defaultActivities: ['Permit Control', 'Funding Review', 'Community Review'],
-    stakeholderTracks: ['Owner Representative', 'Regulatory Affairs', 'Public Liaison'],
+    name: 'Infraestructura pública',
+    summary: 'Despliega un modelo RACI preparado para gobernar programas de entrega regulados.',
+    governanceFocus: 'Aprobaciones públicas y trazabilidad de los interesados',
+    defaultActivities: ['Control de permisos', 'Revisión de financiación', 'Revisión comunitaria'],
+    stakeholderTracks: ['Representante del propietario', 'Asuntos regulatorios', 'Enlace con la comunidad'],
   },
 ];
 
 function formatTimelineDate(value?: string | null): string {
   if (!value) {
-    return 'Unscheduled';
+    return 'Sin fecha';
   }
 
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
-    return 'Unscheduled';
+    return 'Sin fecha';
   }
 
   const year = date.getUTCFullYear();
@@ -143,8 +143,8 @@ function buildTimelineRows(
 
     return {
       activity: row.activity,
-      phaseLabel: `Sequence ${row.sequenceIndex} · ${row.taskCode}`,
-      scheduleLabel: `${formatTimelineDate(row.plannedStart)} to ${formatTimelineDate(row.plannedEnd)}`,
+      phaseLabel: `Secuencia ${row.sequenceIndex} · ${row.taskCode}`,
+      scheduleLabel: `${formatTimelineDate(row.plannedStart)} a ${formatTimelineDate(row.plannedEnd)}`,
       offset,
       width,
     };
@@ -176,13 +176,13 @@ function areRaciRowsEqual(left: RaciRow[], right: RaciRow[]): boolean {
 function getFieldLabel(field: keyof Pick<RaciRow, 'projectManager' | 'technicalLead' | 'stakeholder' | 'contractor'>): string {
   switch (field) {
     case 'projectManager':
-      return 'Project Manager';
+      return 'Jefe de proyecto';
     case 'technicalLead':
-      return 'Technical Lead';
+      return 'Responsable técnico';
     case 'stakeholder':
-      return 'Stakeholder';
+      return 'Interesado';
     case 'contractor':
-      return 'Contractor';
+      return 'Contratista';
   }
 }
 
@@ -192,13 +192,13 @@ function buildAutoAssignSuggestions(
   busiestLane: string,
 ): AutoAssignSuggestion[] {
   const overloadedField =
-    busiestLane === 'Project Manager'
+    busiestLane === 'Jefe de proyecto'
       ? 'projectManager'
-      : busiestLane === 'Technical Lead'
+      : busiestLane === 'Responsable técnico'
         ? 'technicalLead'
-        : busiestLane === 'Stakeholder'
+        : busiestLane === 'Interesado'
           ? 'stakeholder'
-          : busiestLane === 'Contractor'
+          : busiestLane === 'Contratista'
             ? 'contractor'
             : null;
 
@@ -220,7 +220,7 @@ function buildAutoAssignSuggestions(
         return [
           {
             activity: row.activity,
-            rationale: `Add a single accountable owner to ${row.activity} for cleaner approval governance.`,
+            rationale: `Añade un único responsable que apruebe en ${row.activity} para una gobernanza de aprobaciones más clara.`,
             changes: { projectManager: 'A' },
           },
         ];
@@ -234,7 +234,7 @@ function buildAutoAssignSuggestions(
         return [
           {
             activity: row.activity,
-            rationale: `Promote contractor execution ownership on ${row.activity} to reduce handoff lag.`,
+            rationale: `Da al contratista la responsabilidad de ejecución en ${row.activity} para reducir el retraso en los traspasos.`,
             changes: {
               contractor: 'R',
               stakeholder: row.stakeholder === 'R' ? 'C' : row.stakeholder || 'C',
@@ -261,7 +261,7 @@ function buildAutoAssignSuggestions(
     return [
       {
         activity: row.activity,
-        rationale: `Move ${currentValue === 'A' ? 'accountable' : 'responsible'} ownership for ${row.activity} from ${getFieldLabel(overloadedField)} to ${getFieldLabel(targetField)} to rebalance the busiest lane.`,
+        rationale: `Traslada la responsabilidad ${currentValue === 'A' ? 'de aprobación' : 'de ejecución'} de ${row.activity} de ${getFieldLabel(overloadedField)} a ${getFieldLabel(targetField)} para reequilibrar el carril más cargado.`,
         changes: {
           [overloadedField]: retainedRole,
           [targetField]: reassignedRole,
@@ -298,10 +298,10 @@ export default function RaciPage() {
   );
   const workloadAnalysis = useMemo(() => {
     const stakeholderColumns = [
-      { key: 'projectManager', label: 'Project Manager' },
-      { key: 'technicalLead', label: 'Technical Lead' },
-      { key: 'stakeholder', label: 'Stakeholder' },
-      { key: 'contractor', label: 'Contractor' },
+      { key: 'projectManager', label: 'Jefe de proyecto' },
+      { key: 'technicalLead', label: 'Responsable técnico' },
+      { key: 'stakeholder', label: 'Interesado' },
+      { key: 'contractor', label: 'Contratista' },
     ] as const;
     const loadWeights: Record<string, number> = {
       A: 4,
@@ -339,7 +339,7 @@ export default function RaciPage() {
 
     return {
       metrics,
-      busiestLane: busiestLane?.label ?? 'No active workload',
+      busiestLane: busiestLane?.label ?? 'Sin carga activa',
     };
   }, [filteredData]);
   const overloadConflicts = useMemo(() => {
@@ -349,12 +349,12 @@ export default function RaciPage() {
       overloaded,
       summary:
         overloaded.length === 1
-          ? '1 overloaded stakeholder lane'
-          : `${overloaded.length} overloaded stakeholder lanes`,
+          ? '1 carril de interesado sobrecargado'
+          : `${overloaded.length} carriles de interesado sobrecargados`,
       recommendation:
         overloaded.length > 0
-          ? `Focus the next rebalance on ${overloaded[0]?.label ?? 'overloaded'} assignments.`
-          : 'No overloaded stakeholder lanes detected in the current scope.',
+          ? `Centra el siguiente reequilibrio en las asignaciones de ${overloaded[0]?.label ?? 'una persona sobrecargada'}.`
+          : 'No hay ningún carril de interesado sobrecargado en el ámbito actual.',
     };
   }, [workloadAnalysis.metrics]);
   const timelineRows = useMemo(() => buildTimelineRows(filteredData), [filteredData]);
@@ -362,9 +362,9 @@ export default function RaciPage() {
   if (!env.FEATURE_RACI_GENERATION) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">RACI Matrix</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Matriz RACI</h1>
         <div className="rounded-2xl border border-border/70 bg-muted/20 p-6 text-sm text-muted-foreground">
-          RACI generation is not enabled in this environment yet.
+          La generación de la RACI todavía no está activada en este entorno.
         </div>
       </div>
     );
@@ -373,7 +373,7 @@ export default function RaciPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24 text-muted-foreground">
-        Loading RACI matrix…
+        Cargando la matriz RACI…
       </div>
     );
   }
@@ -395,9 +395,9 @@ export default function RaciPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">RACI Matrix</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Matriz RACI</h1>
           <p className="text-muted-foreground">
-            Define roles and responsibilities for project activities
+            Define quién responde, aprueba, consulta y es informado en cada actividad
           </p>
           {autoAssignSummary ? (
             <p className="mt-2 text-sm text-muted-foreground">{autoAssignSummary}</p>
@@ -405,18 +405,18 @@ export default function RaciPage() {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setTemplateDialogOpen(true)}>
-            RACI Templates
+            Plantillas RACI
           </Button>
           <Button variant="outline" onClick={() => setAutoAssignDialogOpen(true)}>
             <Sparkles className="mr-2 h-4 w-4" />
-            Auto-Assign AI
+            Asignación automática con IA
           </Button>
           <Button variant="outline">
             <Download className="mr-2 h-4 w-4" />
-            Export
+            Exportar
           </Button>
           <Button>
-            + Add Activity
+            + Añadir actividad
           </Button>
         </div>
       </div>
@@ -426,7 +426,7 @@ export default function RaciPage() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search activities..."
+            placeholder="Buscar actividades..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-9"
@@ -434,10 +434,10 @@ export default function RaciPage() {
         </div>
         <Select value={projectFilter} onValueChange={setProjectFilter}>
           <SelectTrigger className="w-[200px]">
-            <SelectValue placeholder="All Projects" />
+            <SelectValue placeholder="Todos los proyectos" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Projects</SelectItem>
+            <SelectItem value="all">Todos los proyectos</SelectItem>
             {(projects ?? []).map((project: ProjectListItem) => (
               <SelectItem key={project.id} value={project.id}>
                 {project.name}
@@ -451,28 +451,28 @@ export default function RaciPage() {
             variant={viewMode === 'matrix' ? 'default' : 'outline'}
             onClick={() => setViewMode('matrix')}
           >
-            Matrix View
+            Vista de matriz
           </Button>
           <Button
             type="button"
             variant={viewMode === 'list' ? 'default' : 'outline'}
             onClick={() => setViewMode('list')}
           >
-            List View
+            Vista de lista
           </Button>
           <Button
             type="button"
             variant={viewMode === 'timeline' ? 'default' : 'outline'}
             onClick={() => setViewMode('timeline')}
           >
-            Timeline View
+            Vista de cronograma
           </Button>
         </div>
       </div>
 
       {/* Legend */}
       <div className="flex items-center gap-4 rounded-lg border bg-card p-4">
-        <span className="text-sm font-medium">Legend:</span>
+        <span className="text-sm font-medium">Leyenda:</span>
         {Object.entries(raciTypes).map(([key, { label, color }]) => (
           <div key={key} className="flex items-center gap-2">
             <Badge className={color}>{key}</Badge>
@@ -484,12 +484,12 @@ export default function RaciPage() {
       <section className="rounded-lg border bg-card p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold tracking-tight">Workload Analysis</h2>
+            <h2 className="text-lg font-semibold tracking-tight">Análisis de carga</h2>
             <p className="text-sm text-muted-foreground">
-              Busiest lane: {workloadAnalysis.busiestLane}
+              Carril más cargado: {workloadAnalysis.busiestLane}
             </p>
           </div>
-          <Badge variant="outline">{filteredData.length} activities in scope</Badge>
+          <Badge variant="outline">{filteredData.length} actividades en el ámbito</Badge>
         </div>
 
         <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -497,7 +497,7 @@ export default function RaciPage() {
             <div key={metric.label} className="rounded-lg border bg-muted/20 p-4">
               <div className="text-sm font-semibold text-foreground">{metric.label}</div>
               <div className="mt-2 text-sm text-muted-foreground">
-                {metric.assignments} assignments · load {metric.load}
+                {metric.assignments} asignaciones · carga {metric.load}
               </div>
             </div>
           ))}
@@ -507,11 +507,11 @@ export default function RaciPage() {
       <section className="rounded-lg border bg-card p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold tracking-tight">Conflict Detection</h2>
+            <h2 className="text-lg font-semibold tracking-tight">Detección de conflictos</h2>
             <p className="text-sm text-muted-foreground">{overloadConflicts.summary}</p>
           </div>
           <Badge variant={overloadConflicts.overloaded.length > 0 ? 'destructive' : 'outline'}>
-            {overloadConflicts.overloaded.length > 0 ? 'Needs rebalance' : 'Balanced'}
+            {overloadConflicts.overloaded.length > 0 ? 'Necesita reequilibrio' : 'Equilibrado'}
           </Badge>
         </div>
 
@@ -522,7 +522,7 @@ export default function RaciPage() {
                 <div key={metric.label} className="rounded-lg border bg-red-50/60 p-4">
                   <div className="text-sm font-semibold text-red-900">{metric.label}</div>
                   <div className="mt-1 text-sm text-red-800">
-                    {metric.label} exceeds the safe workload threshold with load {metric.load}.
+                    {metric.label} supera el umbral de carga segura con una carga de {metric.load}.
                   </div>
                 </div>
               ))}
@@ -542,12 +542,12 @@ export default function RaciPage() {
         <section className="rounded-lg border bg-card p-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight">Gantt Timeline View</h2>
+              <h2 className="text-lg font-semibold tracking-tight">Vista de cronograma (Gantt)</h2>
               <p className="text-sm text-muted-foreground">
-                Sequenced activity lanes grounded in API schedule dates and task ordering.
+                Carriles de actividad secuenciados con las fechas del cronograma de la API y el orden de las tareas.
               </p>
             </div>
-            <Badge variant="outline">{timelineRows.length} timeline lanes</Badge>
+            <Badge variant="outline">{timelineRows.length} carriles de cronograma</Badge>
           </div>
 
           <div className="mt-4 space-y-3">
@@ -575,12 +575,12 @@ export default function RaciPage() {
         <section className="rounded-lg border bg-card p-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight">Mobile List View</h2>
+              <h2 className="text-lg font-semibold tracking-tight">Vista de lista para móvil</h2>
               <p className="text-sm text-muted-foreground">
-                Activity cards optimized for narrow-screen review.
+                Tarjetas de actividad pensadas para revisarlas en una pantalla estrecha.
               </p>
             </div>
-            <Badge variant="outline">{filteredData.length} activity cards</Badge>
+            <Badge variant="outline">{filteredData.length} tarjetas de actividad</Badge>
           </div>
 
           <div className="mt-4 space-y-3">
@@ -589,16 +589,16 @@ export default function RaciPage() {
                 <div className="font-semibold text-foreground">{row.activity}</div>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   <div className="text-sm text-muted-foreground">
-                    Project Manager · {row.projectManager || '-'}
+                    Jefe de proyecto · {row.projectManager || '-'}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    Technical Lead · {row.technicalLead || '-'}
+                    Responsable técnico · {row.technicalLead || '-'}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    Stakeholder · {row.stakeholder || '-'}
+                    Interesado · {row.stakeholder || '-'}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    Contractor · {row.contractor || '-'}
+                    Contratista · {row.contractor || '-'}
                   </div>
                 </div>
               </div>
@@ -612,19 +612,19 @@ export default function RaciPage() {
               <thead className="border-b bg-muted/50">
                 <tr>
                   <th className="px-4 py-3 text-left text-sm font-medium">
-                    Activity
+                    Actividad
                   </th>
                   <th className="px-4 py-3 text-center text-sm font-medium">
-                    Project Manager
+                    Jefe de proyecto
                   </th>
                   <th className="px-4 py-3 text-center text-sm font-medium">
-                    Technical Lead
+                    Responsable técnico
                   </th>
                   <th className="px-4 py-3 text-center text-sm font-medium">
-                    Stakeholder
+                    Interesado
                   </th>
                   <th className="px-4 py-3 text-center text-sm font-medium">
-                    Contractor
+                    Contratista
                   </th>
                 </tr>
               </thead>
@@ -682,9 +682,9 @@ export default function RaciPage() {
       <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>RACI Templates</DialogTitle>
+            <DialogTitle>Plantillas RACI</DialogTitle>
             <DialogDescription>
-              Start from a project-type responsibility template
+              Parte de una plantilla de responsabilidades por tipo de proyecto
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 md:grid-cols-[1.05fr_1.45fr]">
@@ -727,7 +727,7 @@ export default function RaciPage() {
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Governance Focus
+                      Enfoque de gobierno
                     </div>
                     <div className="mt-2 text-sm font-medium">
                       {selectedTemplate.governanceFocus}
@@ -735,7 +735,7 @@ export default function RaciPage() {
                   </div>
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                      Stakeholder Tracks
+                      Carriles de interesados
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {selectedTemplate.stakeholderTracks.map((track) => (
@@ -749,7 +749,7 @@ export default function RaciPage() {
 
                 <div className="mt-5">
                   <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    Default Activities
+                    Actividades por defecto
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {selectedTemplate.defaultActivities.map((activity) => (
@@ -764,10 +764,10 @@ export default function RaciPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setTemplateDialogOpen(false)}>
-              Close
+              Cerrar
             </Button>
             <Button onClick={() => setTemplateDialogOpen(false)}>
-              Use Template
+              Usar plantilla
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -784,9 +784,9 @@ export default function RaciPage() {
       >
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>AI Auto-Assign</DialogTitle>
+            <DialogTitle>Asignación automática con IA</DialogTitle>
             <DialogDescription>
-              Generate workload-aware responsibility suggestions from the live RACI matrix.
+              Genera propuestas de responsabilidad según la carga, a partir de la matriz RACI vigente.
             </DialogDescription>
           </DialogHeader>
 
@@ -794,19 +794,19 @@ export default function RaciPage() {
             <div className="grid gap-4 md:grid-cols-3">
               <div className="rounded-lg border bg-muted/30 p-4">
                 <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  Activities in scope
+                  Actividades en el ámbito
                 </div>
                 <div className="mt-2 text-2xl font-semibold">{filteredData.length}</div>
               </div>
               <div className="rounded-lg border bg-muted/30 p-4">
                 <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  Busiest lane
+                  Carril más cargado
                 </div>
                 <div className="mt-2 text-lg font-semibold">{workloadAnalysis.busiestLane}</div>
               </div>
               <div className="rounded-lg border bg-muted/30 p-4">
                 <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                  Conflict state
+                  Estado de conflictos
                 </div>
                 <div className="mt-2 text-sm font-medium">{overloadConflicts.summary}</div>
               </div>
@@ -814,19 +814,19 @@ export default function RaciPage() {
 
             <div className="space-y-2">
               <label className="text-sm font-medium" htmlFor="auto-assign-goal">
-                Optimization goal
+                Objetivo de la optimización
               </label>
               <Select
                 value={autoAssignGoal}
                 onValueChange={(value) => setAutoAssignGoal(value as AutoAssignGoal)}
               >
                 <SelectTrigger id="auto-assign-goal" className="w-full">
-                  <SelectValue placeholder="Choose optimization goal" />
+                  <SelectValue placeholder="Elige el objetivo de la optimización" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="rebalance">Balanced workload reassignment</SelectItem>
-                  <SelectItem value="clarify">Clarify single accountable owners</SelectItem>
-                  <SelectItem value="expedite">Expedite field execution handoffs</SelectItem>
+                  <SelectItem value="rebalance">Reasignar para equilibrar la carga</SelectItem>
+                  <SelectItem value="clarify">Aclarar un único responsable por actividad</SelectItem>
+                  <SelectItem value="expedite">Agilizar los traspasos de ejecución en obra</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -842,14 +842,14 @@ export default function RaciPage() {
               </div>
             ) : (
               <div className="rounded-lg border border-dashed bg-muted/20 p-4 text-sm text-muted-foreground">
-                {workloadAnalysis.busiestLane} is the current rebalance target. Generate suggestions to preview AI-guided role changes before applying them.
+                {workloadAnalysis.busiestLane} es el objetivo de reequilibrio actual. Genera propuestas para ver los cambios de rol sugeridos por la IA antes de aplicarlos.
               </div>
             )}
           </div>
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setAutoAssignDialogOpen(false)}>
-              Close
+              Cerrar
             </Button>
             <Button
               variant="outline"
@@ -859,7 +859,7 @@ export default function RaciPage() {
                 )
               }
             >
-              Generate Suggestions
+              Generar propuestas
             </Button>
             <Button
               disabled={autoAssignSuggestions.length === 0}
@@ -873,19 +873,19 @@ export default function RaciPage() {
                   }),
                 );
                 setAutoAssignSummary(
-                  `AI suggestions applied to ${autoAssignSuggestions.length} activities. ${
+                  `Propuestas de IA aplicadas a ${autoAssignSuggestions.length} actividades. ${
                     autoAssignGoal === 'rebalance'
-                      ? 'Balanced workload reassignment'
+                      ? 'Carga de trabajo reequilibrada'
                       : autoAssignGoal === 'clarify'
-                        ? 'Accountability clarified'
-                        : 'Execution handoffs accelerated'
+                        ? 'Responsabilidad aclarada'
+                        : 'Traspasos de ejecución agilizados'
                   }`,
                 );
                 setAutoAssignDialogOpen(false);
                 setAutoAssignSuggestions([]);
               }}
             >
-              Apply Suggestions
+              Aplicar propuestas
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -95,17 +95,17 @@ describe("RaciPage backend project integration", () => {
 
     renderWithProviders(<RaciPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Timeline View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Vista de cronograma" }));
 
-    expect(screen.getByText("Gantt Timeline View")).toBeInTheDocument();
+    expect(screen.getByText("Vista de cronograma (Gantt)")).toBeInTheDocument();
     expect(screen.getByText("Review baseline scope")).toBeInTheDocument();
     expect(screen.getByText("Approve marine schedule")).toBeInTheDocument();
-    expect(screen.getByText("Sequence 2 · 1.2")).toBeInTheDocument();
-    expect(screen.getByText("Sequence 1 · 1.1")).toBeInTheDocument();
-    expect(screen.getByText("2026-04-07 to 2026-04-11")).toBeInTheDocument();
-    expect(screen.getByText("2026-04-02 to 2026-04-05")).toBeInTheDocument();
+    expect(screen.getByText("Secuencia 2 · 1.2")).toBeInTheDocument();
+    expect(screen.getByText("Secuencia 1 · 1.1")).toBeInTheDocument();
+    expect(screen.getByText("2026-04-07 a 2026-04-11")).toBeInTheDocument();
+    expect(screen.getByText("2026-04-02 a 2026-04-05")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Matrix View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Vista de matriz" }));
 
     expect(screen.getByRole("table")).toBeInTheDocument();
   });
@@ -133,16 +133,16 @@ describe("RaciPage backend project integration", () => {
 
     renderWithProviders(<RaciPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "List View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Vista de lista" }));
 
-    expect(screen.getByText("Mobile List View")).toBeInTheDocument();
+    expect(screen.getByText("Vista de lista para móvil")).toBeInTheDocument();
     expect(screen.getByText("Review baseline scope")).toBeInTheDocument();
-    expect(screen.getByText("Project Manager · A")).toBeInTheDocument();
-    expect(screen.getByText("Technical Lead · R")).toBeInTheDocument();
-    expect(screen.getByText("Stakeholder · C")).toBeInTheDocument();
-    expect(screen.getByText("Contractor · I")).toBeInTheDocument();
+    expect(screen.getByText("Jefe de proyecto · A")).toBeInTheDocument();
+    expect(screen.getByText("Responsable técnico · R")).toBeInTheDocument();
+    expect(screen.getByText("Interesado · C")).toBeInTheDocument();
+    expect(screen.getByText("Contratista · I")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Matrix View" }));
+    fireEvent.click(screen.getByRole("button", { name: "Vista de matriz" }));
 
     expect(screen.getByRole("table")).toBeInTheDocument();
   });
@@ -184,12 +184,12 @@ describe("RaciPage backend project integration", () => {
 
     renderWithProviders(<RaciPage />);
 
-    expect(screen.getByText("Conflict Detection")).toBeInTheDocument();
-    expect(screen.getByText("1 overloaded stakeholder lane")).toBeInTheDocument();
+    expect(screen.getByText("Detección de conflictos")).toBeInTheDocument();
+    expect(screen.getByText("1 carril de interesado sobrecargado")).toBeInTheDocument();
     expect(
-      screen.getByText("Technical Lead exceeds the safe workload threshold with load 10."),
+      screen.getByText("Responsable técnico supera el umbral de carga segura con una carga de 10."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Focus the next rebalance on Technical Lead assignments.")).toBeInTheDocument();
+    expect(screen.getByText("Centra el siguiente reequilibrio en las asignaciones de Responsable técnico.")).toBeInTheDocument();
   });
 
   it("renders stakeholder workload analysis from the live RACI matrix rows", () => {
@@ -229,12 +229,12 @@ describe("RaciPage backend project integration", () => {
 
     renderWithProviders(<RaciPage />);
 
-    expect(screen.getByText("Workload Analysis")).toBeInTheDocument();
-    expect(screen.getByText("Busiest lane: Technical Lead")).toBeInTheDocument();
-    expect(screen.getByText("3 assignments · load 8")).toBeInTheDocument();
-    expect(screen.getByText("3 assignments · load 10")).toBeInTheDocument();
-    expect(screen.getByText("3 assignments · load 6")).toBeInTheDocument();
-    expect(screen.getByText("2 assignments · load 2")).toBeInTheDocument();
+    expect(screen.getByText("Análisis de carga")).toBeInTheDocument();
+    expect(screen.getByText("Carril más cargado: Responsable técnico")).toBeInTheDocument();
+    expect(screen.getByText("3 asignaciones · carga 8")).toBeInTheDocument();
+    expect(screen.getByText("3 asignaciones · carga 10")).toBeInTheDocument();
+    expect(screen.getByText("3 asignaciones · carga 6")).toBeInTheDocument();
+    expect(screen.getByText("2 asignaciones · carga 2")).toBeInTheDocument();
   });
 
   it("loads project filter options from the backend and refetches the matrix for the selected project", () => {
@@ -302,31 +302,31 @@ describe("RaciPage backend project integration", () => {
 
     renderWithProviders(<RaciPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "RACI Templates" }));
+    fireEvent.click(screen.getByRole("button", { name: "Plantillas RACI" }));
 
     expect(
-      screen.getByText("Start from a project-type responsibility template"),
+      screen.getByText("Parte de una plantilla de responsabilidades por tipo de proyecto"),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /EPC Megaproject/ }),
+      screen.getByRole("button", { name: /Macroproyecto EPC/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Industrial Retrofit/ }),
+      screen.getByRole("button", { name: /Reforma industrial/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Public Infrastructure/ }),
+      screen.getByRole("button", { name: /Infraestructura pública/ }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Public Infrastructure/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Infraestructura pública/ }));
 
     expect(
-      screen.getByRole("heading", { name: "Public Infrastructure" }),
+      screen.getByRole("heading", { name: "Infraestructura pública" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Deploy a governance-ready RACI model for regulated delivery programs."),
+      screen.getByText("Despliega un modelo RACI preparado para gobernar programas de entrega regulados."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Permit Control")).toBeInTheDocument();
-    expect(screen.getByText("Community Review")).toBeInTheDocument();
+    expect(screen.getByText("Control de permisos")).toBeInTheDocument();
+    expect(screen.getByText("Revisión comunitaria")).toBeInTheDocument();
   });
 
   it("opens the AI auto-assign dialog, generates recommendations, and applies them to the matrix", () => {
@@ -359,28 +359,28 @@ describe("RaciPage backend project integration", () => {
 
     renderWithProviders(<RaciPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: /auto-assign ai/i }));
+    fireEvent.click(screen.getByRole("button", { name: /asignación automática con ia/i }));
 
     expect(
-      screen.getByText(/generate workload-aware responsibility suggestions/i),
+      screen.getByText(/genera propuestas de responsabilidad según la carga/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/technical lead is the current rebalance target/i),
+      screen.getByText(/responsable técnico es el objetivo de reequilibrio actual/i),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /generate suggestions/i }));
+    fireEvent.click(screen.getByRole("button", { name: /generar propuestas/i }));
 
     expect(
-      screen.getByText(/move accountable ownership for review baseline scope/i),
+      screen.getByText(/traslada la responsabilidad de aprobación de review baseline scope/i),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /apply suggestions/i }));
+    fireEvent.click(screen.getByRole("button", { name: /aplicar propuestas/i }));
 
     expect(
-      screen.getByText(/ai suggestions applied to 2 activities/i),
+      screen.getByText(/propuestas de ia aplicadas a 2 actividades/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/ai suggestions applied to 2 activities\. balanced workload reassignment/i),
+      screen.getByText(/propuestas de ia aplicadas a 2 actividades\. carga de trabajo reequilibrada/i),
     ).toBeInTheDocument();
   });
 });
