@@ -1,0 +1,136 @@
+"""El plazo del paquete se guarda, se relee y no se pisa, sobre PostgreSQL migrado.
+
+El esquema lo pone Alembic, no `create_all`: las tablas del plan de compras son SQL a mano.
+La prueba ejerce la escritura real (versión incluida) y lee lo guardado por el mismo camino
+que usa el plan.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from src.procurement.adapters.persistence.package_plan_repository import PackagePlanRepository
+from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
+    SCRATCH_DSN,
+    _alembic,
+    _recreate_scratch_database,
+)
+from tests.modules.integration.test_pc2a1_wbs_governance_foundation import _scope
+from tests.modules.integration.test_pc2a2_wbs_governed_apply import _baseline_one
+
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not SCRATCH_DSN, reason="requires C2PRO_MIGRATION_SCRATCH_DSN"),
+]
+
+ON_SITE = date(2026, 11, 1)
+
+
+def _values(package_id, link_event_id) -> dict:
+    return {
+        "required_on_site": ON_SITE,
+        "need_activity_key": "ACT-100",
+        "need_activity_locator": "Sheet!2",
+        "need_activity_link_event_id": link_event_id,
+        "order_origin": "user_confirmed",
+        "order_ref": f"purchase-plan-timing:{package_id}",
+    }
+
+
+def _steps() -> list[dict]:
+    return [
+        {"id": uuid4(), "stage": "fabrication", "calendar_days": 45,
+         "evidence_origin": "approved_source", "evidence_ref": "contrato.pdf:3", "predecessors": []},
+        {"id": uuid4(), "stage": "transport", "calendar_days": 10,
+         "evidence_origin": "user_confirmed", "evidence_ref": "correo del proveedor",
+         "predecessors": ["fabrication"]},
+        {"id": uuid4(), "stage": "inspection_or_fat", "calendar_days": 0,
+         "evidence_origin": "user_confirmed", "evidence_ref": "No aplica", "predecessors": []},
+        {"id": uuid4(), "stage": "customs", "calendar_days": 0,
+         "evidence_origin": "user_confirmed", "evidence_ref": "No aplica", "predecessors": []},
+    ]
+
+
+async def test_the_saved_deadline_round_trips_and_a_stale_version_never_overwrites():
+    assert SCRATCH_DSN
+    await _recreate_scratch_database()
+    _alembic("upgrade", "head")
+    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    link_event_id = uuid4()
+    try:
+        async with sessionmaker() as db:
+            scope = await _scope(db)
+            _, nodes, _ = await _baseline_one(db, scope)
+            node_id = next(iter(nodes.values()))
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            package_id = uuid4()
+            await repo.create(package_id, {
+                "reference": "RV-P01", "name": "Estructura metálica", "wbs_node_id": node_id,
+                "incoterm_code": None, "incoterm_place": None,
+            }, [])
+            fresh = await repo.read_timing(package_id)
+            assert fresh is not None
+            # La fila nace sin plazo y en la versión 1, que es la que verá el primer editor.
+            assert (fresh["timing_version"], fresh["required_on_site"]) == (1, None)
+
+            assert await repo.save_timing(
+                package_id, expected_version=1, values=_values(package_id, link_event_id),
+                steps=_steps(), actor_id=scope.author.user_id,
+            )
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            saved = await repo.read_timing(package_id)
+            assert saved is not None
+            assert saved["timing_version"] == 2
+            assert saved["required_on_site"] == ON_SITE
+            assert saved["need_activity_key"] == "ACT-100"
+            assert saved["need_activity_link_event_id"] == link_event_id
+            assert saved["timing_confirmed_at"] is None
+            assert {step["stage"]: step["calendar_days"] for step in saved["route_steps"]} == {
+                "fabrication": 45, "transport": 10, "inspection_or_fat": 0, "customs": 0,
+            }
+            # El plan ve la fecha guardada y sigue sin límite: nadie la ha confirmado.
+            snapshot = await repo.read_plan_snapshot(as_of=ON_SITE)
+            # El snapshot llega del jsonb: los identificadores vuelven como texto.
+            row = {str(item["id"]): item for item in snapshot["packages"]}[str(package_id)]
+            assert str(row["required_on_site"]).startswith(ON_SITE.isoformat())
+            assert row["timing_confirmed_at"] is None
+
+            # La versión que leyó un segundo editor ya no es la de la base: no se escribe nada.
+            assert not await repo.save_timing(
+                package_id, expected_version=1,
+                values={**_values(package_id, link_event_id), "required_on_site": date(2027, 1, 1)},
+                steps=_steps(), actor_id=scope.author.user_id,
+            )
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            untouched = await repo.read_timing(package_id)
+            assert untouched is not None
+            assert (untouched["required_on_site"], untouched["timing_version"]) == (ON_SITE, 2)
+
+            # Confirmar deja quién y cuándo, y sube la versión una vez más.
+            assert await repo.save_timing(
+                package_id, expected_version=2, values=_values(package_id, link_event_id),
+                steps=_steps(), actor_id=scope.author.user_id,
+                confirmed_at=datetime.now(UTC), confirmed_by=scope.author.user_id,
+            )
+            await db.commit()
+
+        async with sessionmaker() as db:
+            repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            confirmed = await repo.read_timing(package_id)
+            assert confirmed is not None
+            assert confirmed["timing_version"] == 3
+            assert confirmed["timing_confirmed_by"] == scope.author.user_id
+            assert confirmed["timing_confirmed_at"] is not None
+    finally:
+        await engine.dispose()
