@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import type {
   PackageTimingStep,
   PackageTimingStepStage,
-  ProcurementTimingOrigin,
 } from "@/lib/api/generated/models";
 import {
   confirmPackageTimingApiV1ProjectsProjectIdProcurementPlanPackagesPackageIdTimingConfirmPost as confirmTiming,
@@ -22,16 +21,8 @@ const STAGES: { stage: PackageTimingStepStage; label: string }[] = [
   { stage: "customs", label: "Aduana" },
 ];
 
-const ORIGINS: { value: ProcurementTimingOrigin; label: string }[] = [
-  { value: "approved_source", label: "Aprobado por la fuente" },
-  { value: "user_confirmed", label: "Confirmado por el equipo" },
-  { value: "supplier_confirmed", label: "Confirmado por el proveedor" },
-  { value: "c2pro_estimate", label: "Estimado por C2Pro" },
-];
-
 type DraftStep = {
   days: string;
-  origin: ProcurementTimingOrigin;
   reference: string;
   // null es «no lo hemos preguntado todavía»: no se firma un orden que nadie ha dicho.
   predecessors: PackageTimingStepStage[] | null;
@@ -41,7 +32,6 @@ type Draft = Record<PackageTimingStepStage, DraftStep>;
 
 const EMPTY: DraftStep = {
   days: "0",
-  origin: "c2pro_estimate",
   reference: "",
   predecessors: null,
 };
@@ -60,7 +50,6 @@ function draftFrom(steps: PackageTimingStep[]): Draft {
   for (const step of steps) {
     draft[step.stage] = {
       days: String(step.calendar_days),
-      origin: step.evidence_origin,
       reference: step.evidence_ref,
       predecessors: step.predecessors ?? null,
     };
@@ -175,7 +164,6 @@ export function ProcurementPackageTiming({
   const steps: PackageTimingStep[] = STAGES.map(({ stage }) => ({
     stage,
     calendar_days: Number.parseInt(draft[stage].days || "0", 10) || 0,
-    evidence_origin: draft[stage].origin,
     evidence_ref: draft[stage].reference.trim(),
     predecessors: draft[stage].predecessors,
   }));
@@ -294,7 +282,6 @@ export function ProcurementPackageTiming({
                   <th scope="col">Etapa</th>
                   <th scope="col">Días</th>
                   <th scope="col">Depende de</th>
-                  <th scope="col">Evidencia</th>
                   <th scope="col">Referencia</th>
                 </tr>
               </thead>
@@ -328,23 +315,6 @@ export function ProcurementPackageTiming({
                         {STAGES.filter((other) => other.stage !== stage).map((other) => (
                           <option key={other.stage} value={other.stage}>
                             Después de {other.label.toLowerCase()}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-1 pr-2">
-                      <select
-                        className="rounded-md border bg-background p-1"
-                        aria-label={`Evidencia de ${label}`}
-                        value={draft[stage].origin}
-                        disabled={busy}
-                        onChange={(event) =>
-                          update(stage, { origin: event.target.value as ProcurementTimingOrigin })
-                        }
-                      >
-                        {ORIGINS.map((origin) => (
-                          <option key={origin.value} value={origin.value}>
-                            {origin.label}
                           </option>
                         ))}
                       </select>

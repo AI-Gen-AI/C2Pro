@@ -146,10 +146,10 @@ async def _probe_role(db) -> str:
 
     await db.execute(text(f"DROP ROLE IF EXISTS {PROBE_ROLE}"))
     await db.execute(text(f"CREATE ROLE {PROBE_ROLE} LOGIN PASSWORD '{PROBE_PASSWORD}'"))
+    # Privilegios en todo el esquema: los disparadores del paquete consultan el WBS y los
+    # conjuntos de cambio, y con permisos a mano siempre falta una tabla.
     await db.execute(text(
-        f"GRANT SELECT, INSERT, UPDATE, DELETE ON public.procurement_packages, "
-        f"public.procurement_package_route_steps, public.projects, public.wbs_baselines, "
-        f"public.wbs_baseline_nodes, public.users TO {PROBE_ROLE}"
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {PROBE_ROLE}"
     ))
     await db.commit()
     return SCRATCH_DSN.replace("postgresql://postgres:postgres@", f"postgresql://{PROBE_ROLE}:{PROBE_PASSWORD}@")
