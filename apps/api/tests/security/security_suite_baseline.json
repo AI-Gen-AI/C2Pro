@@ -4,202 +4,539 @@
   "entries": [
     {
       "test": "tests/security/test_jwt_validation.py::test_protected_endpoint_with_jwt_for_non_existent_tenant",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "c3d3177aeaea4ffb",
+      "detail": "AssertionError: assert 'Invalid authentication context' in 'Invalid tenant'",
       "reason": "El endpoint protegido responde 401 con 'Invalid tenant' y la prueba sigue esperando 'Invalid authentication context'. Deriva entre la expectativa y el mensaje real de src/core/auth/dependencies.py:295 (tenant_not_found).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_state_entities_delete_blocked_cross_tenant",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "beb5602522bb038e",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:38.553864, 2027-01-02 16:26:38.553864).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_state_entities_insert_with_wrong_tenant_rejected",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "8ba6e51f22ff3fe2",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:40.408388, 2027-01-02 16:26:40.408388).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_state_entities_select_isolation",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "fea06b34fd54cdaa",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:33.862802, 2027-01-02 16:26:33.862802).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_state_entities_update_blocked_cross_tenant",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "36558df65edf5e5f",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:37.629025, 2027-01-02 16:26:37.629025).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_admin_mode_when_no_tenant_context",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "f0ee58563c6c618f",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:34.784418, 2027-01-02 16:26:34.784418).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_delete_blocked_cross_tenant",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "80ac281157a8bf06",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:36.678192, 2027-01-02 16:26:36.678192).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_insert_with_wrong_tenant_rejected",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "eac9c2c837f25d38",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:39.482144, 2027-01-02 16:26:39.482144).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_select_isolation",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "600ea53afcbbfeaf",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:32.610421, 2027-01-02 16:26:32.610421).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_project_states_update_blocked_cross_tenant",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "9ea9dd4079e569f7",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:35.726759, 2027-01-02 16:26:35.726759).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_rls_is_enabled_on_project_state_tables",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "3f42527ca509537c",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:42.293982, 2027-01-02 16:26:42.293982).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_project_state_rls_enforcement.py::test_rls_policies_exist_on_project_state_tables",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "setup",
+      "signature": "0e6dba0c83d870e8",
+      "detail": "asyncpg.exceptions.NotNullViolationError: null value in column \"ai_spend_reserved_usd\" of relation \"tenants\" violates not-null constraint DETAIL: Failing row contains (<uuid>, Tenant A (rls-a-fbaf96ae), rls-a-fbaf96ae, null, free, active, null, null, 50, 0, null, null, 5, 3, 10, {}, t, 2027-01-02 16:26:41.363935, 2027-01-02 16:26:41.363935).",
       "reason": "La fixture seeded_db inserta en tenants sin ai_spend_reserved_usd, que hoy es NOT NULL: asyncpg.exceptions.NotNullViolationError. Falla en setup, asi que los 11 tests de RLS de project_state no han comprobado nada desde que se anadio la columna.",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_001_all_task_1491_tables_have_rls_enabled",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_002_all_task_1491_tables_have_policies",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_003_no_coalesce_in_task_1491_policies",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_004_procurement_budget_items_has_project_id",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_005_extractions_has_project_id",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_006_force_rls_on_task_1491_tables",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_007_no_orphaned_tables_in_system",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_008_all_policies_use_fail_closed_pattern",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_009_policy_naming_convention",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     },
     {
       "test": "tests/security/test_rls_task_1491.py::TestRLSPolicyCompleteness::test_010_project_id_indexes_exist",
-      "phase": "",
-      "signature": "",
-      "detail": "",
+      "phase": "call",
+      "signature": "273291a175650cc9",
+      "detail": "OSError: Multiple exceptions: [Errno 111] Connect call failed ('::1', 5432, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 5432)",
       "reason": "Conecta a PostgreSQL en el puerto 5432; la base de pruebas del carril esta en 5433 (docker-compose.test.yml). OSError: Connect call failed ('127.0.0.1', 5432).",
       "recorded": "2027-01-02",
       "source": "first run of backend-security-suite on PR #1625"
     }
   ],
-  "skips": []
+  "skips": [
+    {
+      "test": "tests/security/test_c25_admin_ops_dlq.py::TestC25RuntimePrincipalExactContract::test_live_catalog_rules_if_available",
+      "phase": "call",
+      "detail": "Skipped: ADMIN_OPS_DATABASE_URL not configured locally.",
+      "why": "La variable no existe en este carril; la prueba de operaciones de administracion corre donde si esta configurada."
+    },
+    {
+      "test": "tests/security/test_c25_admin_ops_dlq.py::TestC25RuntimePrincipalExactContract::test_live_target_effective_acl_if_available",
+      "phase": "call",
+      "detail": "Skipped: ADMIN_OPS_DATABASE_URL not configured locally.",
+      "why": "La variable no existe en este carril; la prueba de operaciones de administracion corre donde si esta configurada."
+    },
+    {
+      "test": "tests/security/test_c25_admin_ops_dlq.py::TestC25TenantIsolation::test_app_cannot_cross_tenant_list",
+      "phase": "call",
+      "detail": "Skipped: Test DB uses owner role bypassing RLS",
+      "why": "La base de pruebas compartida conecta como propietario, que se salta RLS por definicion: la comprobacion real la hacen los modulos que usan una base migrada con rol sin privilegios."
+    },
+    {
+      "test": "tests/security/test_c25_admin_ops_dlq.py::TestC25TenantIsolation::test_app_cannot_cross_tenant_retry",
+      "phase": "call",
+      "detail": "Skipped: Test DB uses owner role bypassing RLS",
+      "why": "La base de pruebas compartida conecta como propietario, que se salta RLS por definicion: la comprobacion real la hacen los modulos que usan una base migrada con rol sin privilegios."
+    },
+    {
+      "test": "tests/security/test_document_artifacts_rls.py::test_document_artifacts_cross_tenant_isolation",
+      "phase": "call",
+      "detail": "tests/security/test_document_artifacts_rls.py:85: in test_document_artifacts_cross_tenant_isolation pytest.xfail( E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_document_revisions_rls.py::test_cross_tenant_isolation_document_revisions",
+      "phase": "call",
+      "detail": "tests/security/test_document_revisions_rls.py:134: in test_cross_tenant_isolation_document_revisions pytest.xfail( E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_fail_closed_auth_bootstrap_smoke.py::test_clerk_bootstrap_lookup_works_under_fail_closed_policies",
+      "phase": "setup",
+      "detail": "Skipped: Admin bootstrap smoke database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Necesitan una base de arranque de administracion que este carril no monta; su base la levanta el carril de migraciones, que es donde se ejecutan de verdad."
+    },
+    {
+      "test": "tests/security/test_fail_closed_auth_bootstrap_smoke.py::test_clerk_bootstrap_policy_denies_fallback_under_fail_closed_policies",
+      "phase": "setup",
+      "detail": "Skipped: Admin bootstrap smoke database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Necesitan una base de arranque de administracion que este carril no monta; su base la levanta el carril de migraciones, que es donde se ejecutan de verdad."
+    },
+    {
+      "test": "tests/security/test_fail_closed_auth_bootstrap_smoke.py::test_register_and_login_work_under_fail_closed_policies",
+      "phase": "setup",
+      "detail": "Skipped: Admin bootstrap smoke database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Necesitan una base de arranque de administracion que este carril no monta; su base la levanta el carril de migraciones, que es donde se ejecutan de verdad."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_checkpoint_rls_remains_enabled_without_policies",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[DELETE FROM public.checkpoints-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[DELETE FROM public.checkpoints-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.category_centroids(category) VALUES ('poison')-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.category_centroids(category) VALUES ('poison')-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.checkpoints(thread_id,checkpoint_id,checkpoint) VALUES ('t','c','{}'::jsonb)-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.checkpoints(thread_id,checkpoint_id,checkpoint) VALUES ('t','c','{}'::jsonb)-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.evidence_claims(tenant_id,project_id) VALUES (gen_random_uuid(),gen_random_uuid())-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[INSERT INTO public.evidence_claims(tenant_id,project_id) VALUES (gen_random_uuid(),gen_random_uuid())-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[TRUNCATE public.checkpoints-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[TRUNCATE public.checkpoints-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[UPDATE public.checkpoints SET type='x'-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_mutate_protected_tables[UPDATE public.checkpoints SET type='x'-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_read_document_revisions[anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_read_document_revisions[authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[category_centroids-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[category_centroids-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_blobs-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_blobs-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_migrations-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_migrations-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_writes-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoint_writes-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoints-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[checkpoints-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[evidence_claims-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[evidence_claims-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[evidence_extraction_events-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[evidence_extraction_events-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_06-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_06-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_07-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_07-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_08-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_2026_08-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_default-anon]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_external_roles_cannot_select_protected_tables[project_snapshots_default-authenticated]",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_new_objects_do_not_inherit_external_grants",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_no_external_table_grants_remain",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_service_role_grants_are_preserved",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_p0_sec_a_containment.py::test_snapshot_leaves_have_rls_and_no_inherited_fail_open_policy",
+      "phase": "setup",
+      "detail": "Skipped: could not import 'psycopg2': No module named 'psycopg2'",
+      "why": "El carril de seguridad instala asyncpg, no psycopg2: cubren la ruta sincrona del contrato P0-SEC-A. Dejarlos fuera es decision del usuario (02/01): el arreglo no es trivial y va en PR aparte si se ve claro."
+    },
+    {
+      "test": "tests/security/test_project_events_rls.py::test_cross_tenant_isolation_project_events",
+      "phase": "call",
+      "detail": "tests/security/test_project_events_rls.py:78: in test_cross_tenant_isolation_project_events pytest.xfail(\"test role is superuser; RLS enforced under non-superuser app role in prod.\") E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_project_snapshots_rls.py::test_cross_tenant_isolation_project_snapshots",
+      "phase": "call",
+      "detail": "tests/security/test_project_snapshots_rls.py:78: in test_cross_tenant_isolation_project_snapshots pytest.xfail(\"test role is superuser; RLS enforced under non-superuser app role in prod.\") E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_project_state_rls.py::test_cross_tenant_isolation",
+      "phase": "call",
+      "detail": "tests/security/test_project_state_rls.py:136: in test_cross_tenant_isolation pytest.xfail( E _pytest.outcomes.XFailed: test role is superuser; RLS enforced under non-superuser app role in prod. Cross-tenant isolation via middleware + GUC works correctly with non-superuser connections.",
+      "why": "El caso de aislamiento entre clientes esta declarado xfail en estos modulos porque su fixture conecta como propietario y RLS no aplica; el aislamiento real lo prueban los modulos de base migrada."
+    },
+    {
+      "test": "tests/security/test_rls_real_enforcement.py::test_real_rls_allows_only_current_tenant_rows",
+      "phase": "setup",
+      "detail": "Skipped: Admin RLS database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Igual que el anterior: la base de RLS de administracion la provisiona el carril de migraciones, no el de seguridad."
+    },
+    {
+      "test": "tests/security/test_rls_real_enforcement.py::test_real_rls_blocks_rows_with_unknown_tenant_context",
+      "phase": "setup",
+      "detail": "Skipped: Admin RLS database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Igual que el anterior: la base de RLS de administracion la provisiona el carril de migraciones, no el de seguridad."
+    },
+    {
+      "test": "tests/security/test_rls_real_enforcement.py::test_real_rls_blocks_rows_without_tenant_context",
+      "phase": "setup",
+      "detail": "Skipped: Admin RLS database unavailable: Multiple exceptions: [Errno 111] Connect call failed ('::1', 54322, 0, 0), [Errno 111] Connect call failed ('127.0.0.1', 54322)",
+      "why": "Igual que el anterior: la base de RLS de administracion la provisiona el carril de migraciones, no el de seguridad."
+    }
+  ]
 }
