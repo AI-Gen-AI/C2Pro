@@ -3,13 +3,14 @@
  * Route Coverage: canonical dashboard route parity
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
+import { fireEvent, renderWithProviders, screen, waitFor } from "@/src/tests/test-utils";
 import AppDashboardPage from "./page";
 
 const getProjectsMock = vi.fn();
 const getSummaryMock = vi.fn();
 const useAuthStoreMock = vi.fn();
 const replaceMock = vi.fn();
+const pushMock = vi.fn();
 const useAuthMock = vi.fn();
 
 const startSampleProjectMutateMock = vi.fn();
@@ -17,7 +18,7 @@ const startSampleProjectMutateMock = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     replace: replaceMock,
-    push: vi.fn(),
+    push: pushMock,
   }),
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -122,10 +123,34 @@ describe("AppDashboardPage", () => {
       expect(getProjectsMock).toHaveBeenCalledTimes(1);
     });
 
-    expect(screen.getByRole("heading", { name: /empieza en un minuto/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /empieza con tu proyecto/i })).toBeInTheDocument();
+    // El comprador nuevo tiene que poder crear SU proyecto desde la primera pantalla, sin descartar
+    // la bienvenida ni pasar por el proyecto de ejemplo.
     expect(
-      screen.getByRole("button", { name: /empezar con un proyecto de ejemplo/i }),
+      screen.getByRole("button", { name: /crear mi proyecto/i }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /ver un proyecto de ejemplo/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("lleva al asistente de creación cuando el comprador nuevo pulsa crear su proyecto", async () => {
+    sessionStorage.clear();
+    useAuthStoreMock.mockImplementation(
+      (selector: (state: { token: string | null }) => unknown) =>
+        selector({ token: "token-123" }),
+    );
+    getProjectsMock.mockResolvedValue([]);
+
+    renderWithProviders(<AppDashboardPage />);
+
+    await waitFor(() => {
+      expect(getProjectsMock).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByTestId("first-session-create-project"));
+
+    expect(pushMock).toHaveBeenCalledWith("/projects?create=1");
   });
 
   it("does not show the Create CTA empty state when projects load successfully", async () => {
