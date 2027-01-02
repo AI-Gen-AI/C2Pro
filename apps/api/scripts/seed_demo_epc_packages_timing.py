@@ -18,9 +18,10 @@ contenido es ficticio. Sin ``--confirm`` no escribe nada.
 
 Uso::
 
-    python apps/api/scripts/seed_demo_epc_packages_timing.py \
+    cd apps/api
+    python -m scripts.seed_demo_epc_packages_timing \
         --tenant-id <UUID> --project-id <UUID> --dry-run
-    python apps/api/scripts/seed_demo_epc_packages_timing.py \
+    python -m scripts.seed_demo_epc_packages_timing \
         --tenant-id <UUID> --project-id <UUID> --confirm
 
 Códigos de salida: 0 correcto (o simulación), 1 argumentos o datos inválidos, 2 el

@@ -12,10 +12,14 @@ producción, y el script se para si alguno no sale. Las fechas y las actividades
 
 Uso::
 
-    python apps/api/scripts/seed_demo_epc_schedule.py \
-        --tenant-id <UUID> --project-id <UUID> --dry-run
-    python apps/api/scripts/seed_demo_epc_schedule.py \
-        --tenant-id <UUID> --project-id <UUID> --confirm
+    cd apps/api
+    python -m scripts.seed_demo_epc_schedule --tenant-id <UUID> --project-id <UUID> \
+        --requested-by <UUID> --approved-by <UUID> --clause-code <CÓDIGO> --dry-run
+    python -m scripts.seed_demo_epc_schedule --tenant-id <UUID> --project-id <UUID> \
+        --requested-by <UUID> --approved-by <UUID> --clause-code <CÓDIGO> --confirm
+
+``--clause-code`` es la cláusula de plazo del contrato que respalda los hitos. La elige quien
+ejecuta el sembrado: el script no la adivina.
 
 Códigos de salida: 0 correcto (o simulación), 1 argumentos o datos inválidos, 2 el proyecto o
 algún paquete no existe, 3 sin ``--confirm``.
@@ -118,7 +122,29 @@ def workbook_bytes(rows: Sequence[ScheduleRow]) -> bytes:
     buffer = io.BytesIO()
     book.save(buffer)
     book.close()
-    return buffer.getvalue()
+    return _without_clock(buffer.getvalue())
+
+
+def _without_clock(data: bytes) -> bytes:
+    """El mismo XLSX sin la hora en que se generó.
+
+    ``openpyxl`` escribe la hora en ``docProps/core.xml`` y en cada entrada del ZIP. Con ella, la
+    huella cambia en cada ejecución y el sembrado no reconocería su propio cronograma.
+    """
+
+    import re
+    import zipfile
+
+    clean = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(clean, "w") as target:
+        for name in source.namelist():
+            content = source.read(name)
+            if name == "docProps/core.xml":
+                content = re.sub(rb"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", b"2027-01-01T00:00:00Z", content)
+            entry = zipfile.ZipInfo(name, date_time=(2027, 1, 1, 0, 0, 0))
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            target.writestr(entry, content)
+    return clean.getvalue()
 
 
 def sheet_activities(rows: Sequence[ScheduleRow]) -> dict[str, date]:
@@ -149,6 +175,8 @@ def _parser() -> argparse.ArgumentParser:
                         help="usuario del tenant que pide la aprobación del cronograma")
     parser.add_argument("--approved-by", required=True,
                         help="usuario del tenant que aprueba la línea base (otra persona)")
+    parser.add_argument("--clause-code", required=True,
+                        help="cláusula de plazo del contrato que respalda los hitos")
     parser.add_argument("--dry-run", action="store_true", help="imprime el plan y no escribe")
     parser.add_argument("--confirm", action="store_true", help="obligatorio para escribir")
     return parser
@@ -195,15 +223,12 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    return asyncio.run(_apply(tenant, project, requested_by, approved_by))
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return asyncio.run(_apply(tenant, project, requested_by, approved_by, args.clause_code))
 
 
 async def apply_schedule(
     session: Any, *, tenant: UUID, project: UUID, requested_by: UUID, approved_by: UUID,
+    clause_code: str,
 ) -> dict[str, Any]:
     """Sube el cronograma, lo aprueba y enlaza el nodo de cada paquete con su fila.
 
@@ -257,7 +282,7 @@ async def apply_schedule(
     ).scalar()
     if contrato is None:
         raise DemoSeedRefused("el proyecto no tiene contrato: el hito del cronograma se ancla a él")
-    clausula = await _contract_clause(session, tenant, project, contrato)
+    clausula = await _contract_clause(session, tenant, project, contrato, clause_code)
 
     paquetes = await session.execute(
         text(
@@ -385,8 +410,10 @@ async def _require_authenticated(session: Any, tenant: UUID, *users: UUID) -> No
             raise DemoSeedRefused(f"el usuario {user_id} no está autenticado (sin clerk_user_id)")
 
 
-async def _contract_clause(session: Any, tenant: UUID, project: UUID, contract: UUID) -> dict[str, str]:
-    """Una cláusula real del contrato, con su código y un fragmento literal como cita."""
+async def _contract_clause(
+    session: Any, tenant: UUID, project: UUID, contract: UUID, code: str,
+) -> dict[str, str]:
+    """La cláusula indicada del contrato, con un fragmento literal como cita."""
 
     from sqlalchemy import text
 
@@ -395,15 +422,15 @@ async def _contract_clause(session: Any, tenant: UUID, project: UUID, contract: 
             text(
                 "SELECT clause_code, full_text FROM public.clauses"
                 " WHERE tenant_id = :tenant AND project_id = :project AND document_id = :contract"
-                "   AND clause_code IS NOT NULL AND length(full_text) >= 5"
-                " ORDER BY clause_code LIMIT 1"
+                "   AND clause_code = :code AND length(btrim(full_text)) >= 5"
+                " LIMIT 1"
             ),
-            {"tenant": tenant, "project": project, "contract": contract},
+            {"tenant": tenant, "project": project, "contract": contract, "code": code},
         )
     ).first()
     if row is None:
         raise DemoSeedRefused(
-            "el contrato del proyecto no tiene ninguna cláusula con texto: el hito necesita una"
+            f"el contrato del proyecto no tiene la cláusula {code} con texto: el hito necesita una"
             " cita real que contrastar"
         )
     return {"code": row.clause_code, "quote": row.full_text.strip()[:240]}
@@ -421,7 +448,9 @@ async def _current_baseline(session: Any, tenant: UUID, project: UUID) -> UUID:
     return value
 
 
-async def _apply(tenant: UUID, project: UUID, requested_by: UUID, approved_by: UUID) -> int:
+async def _apply(
+    tenant: UUID, project: UUID, requested_by: UUID, approved_by: UUID, clause_code: str,
+) -> int:
     from src.core.database import close_db, get_session_with_tenant, init_db
 
     await init_db()
@@ -430,7 +459,7 @@ async def _apply(tenant: UUID, project: UUID, requested_by: UUID, approved_by: U
             try:
                 summary = await apply_schedule(
                     session, tenant=tenant, project=project,
-                    requested_by=requested_by, approved_by=approved_by,
+                    requested_by=requested_by, approved_by=approved_by, clause_code=clause_code,
                 )
             except DemoSeedRefused as exc:
                 await session.rollback()
@@ -444,3 +473,7 @@ async def _apply(tenant: UUID, project: UUID, requested_by: UUID, approved_by: U
         await close_db()
     print(json.dumps({"applied": True, **summary}, ensure_ascii=False))
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

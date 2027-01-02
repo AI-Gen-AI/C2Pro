@@ -7,15 +7,18 @@ vínculo. Si algo de la cadena falta, los dos sembrados se paran.
 
 from __future__ import annotations
 
+import asyncio
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from tests.integration.procurement.test_adr037_package_timing_db import _probe_role
 
 from scripts.seed_demo_epc_packages_timing import DEMO_PACKAGES, DemoSeedRefused, apply_plan
+from scripts.seed_demo_epc_schedule import DemoSeedRefused as ScheduleSeedRefused
 from scripts.seed_demo_epc_schedule import apply_schedule
+from src.config import settings
 from src.core.auth.models import UserRole
 from src.documents.adapters.persistence.models import DocumentORM
 from src.documents.domain.models import DocumentType
@@ -69,110 +72,130 @@ async def _project_world(db, scope):
         document_type=DocumentType.CONTRACT, filename="contrato-demo.pdf", file_format=".pdf",
         file_hash="b" * 64, created_by=scope.author.user_id,
     ))
+    await db.flush()
+    await db.execute(text(
+        "INSERT INTO clauses (id, tenant_id, project_id, document_id, clause_code, full_text)"
+        " VALUES (gen_random_uuid(), :tenant, :project, :contract, '7.2',"
+        " 'El plazo de entrega de los suministros es el del cronograma aprobado.')"
+    ), {"tenant": scope.tenant, "project": scope.project, "contract": contrato})
     await db.commit()
     return [nodos[codigo] for codigo in NODOS]
 
 
-async def test_the_demo_schedule_is_approved_and_feeds_the_package_deadlines(tmp_path):
+CLAUSULA = "7.2"
+SEED_ROLE = "c2pro_demo_seed_probe"
+
+
+async def _restricted_dsn(db) -> str:
+    """Un rol sujeto a RLS: con el superusuario, las políticas no se aplican."""
+
     assert SCRATCH_DSN
+    exists = await db.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": SEED_ROLE})
+    if not exists:
+        await db.execute(text(
+            f"CREATE ROLE {SEED_ROLE} LOGIN PASSWORD 'probe' NOSUPERUSER NOBYPASSRLS"
+        ))
+    await db.execute(text(f"GRANT USAGE ON SCHEMA public TO {SEED_ROLE}"))
+    await db.execute(text(
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {SEED_ROLE}"
+    ))
+    await db.execute(text(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {SEED_ROLE}"))
+    await db.commit()
+    url = make_url(SCRATCH_DSN).set(
+        drivername="postgresql+asyncpg", username=SEED_ROLE, password="probe",
+    )
+    return url.render_as_string(hide_password=False)
+
+
+async def _timings(db, scope):
+    rows = await db.execute(text(
+        "SELECT reference, required_on_site, need_activity_key, need_activity_locator,"
+        "       need_activity_link_event_id"
+        "  FROM procurement_packages WHERE tenant_id = :tenant AND project_id = :project"
+    ), {"tenant": scope.tenant, "project": scope.project})
+    return {row.reference: tuple(row)[1:] for row in rows}
+
+
+async def test_the_demo_schedule_is_approved_and_feeds_the_package_deadlines(tmp_path, monkeypatch):
+    assert SCRATCH_DSN
+    monkeypatch.setattr(settings, "storage_provider", "local")
+    monkeypatch.setattr(settings, "local_storage_path", str(tmp_path))
     await _recreate_scratch_database()
     _alembic("upgrade", "head")
-    engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
-    sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    admin = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
+    admin_maker = async_sessionmaker(admin, expire_on_commit=False)
+    restricted = None
     try:
-        async with sessionmaker() as db:
+        async with admin_maker() as db:
             scope = await _scope(db)
             nodos = await _project_world(db, scope)
             aprobador = await _user(db, scope.tenant, UserRole.ADMIN)
-            con_fecha = [item for item in DEMO_PACKAGES if item.activity_key and item.required_on_site]
-            # El sembrado recorre la ficha entera, también los paquetes sin fecha (P-05).
-            assert len(DEMO_PACKAGES) == len(nodos)
+            await db.flush()
+            # Las identidades las pone la prueba; el sembrado nunca las escribe.
+            for user_id in (scope.author.user_id, aprobador.user_id):
+                await db.execute(text("UPDATE users SET clerk_user_id = :clerk WHERE id = :user"),
+                                 {"clerk": f"user_{user_id.hex}", "user": user_id})
             repo = PackagePlanRepository(db, scope.tenant, scope.project)
+            # El sembrado recorre la ficha entera, también el paquete sin fecha (P-05).
             for item, nodo in zip(DEMO_PACKAGES, nodos, strict=True):
                 await repo.create(uuid4(), {
                     "reference": item.reference, "name": f"Paquete {item.reference}",
                     "wbs_node_id": nodo, "incoterm_code": None, "incoterm_place": None,
                 }, [])
             await db.commit()
+            restricted = create_async_engine(await _restricted_dsn(db))
+        maker = async_sessionmaker(restricted, expire_on_commit=False)
 
-        # Sin cronograma aprobado, el sembrado de plazos se niega: no se inventa el vínculo.
-        async with sessionmaker() as db:
-            with pytest.raises(DemoSeedRefused):
-                await apply_plan(
-                    db, tenant=scope.tenant, project=scope.project, confirmed_by=scope.author.user_id,
-                )
-            await db.rollback()
+        async def sembrar(paso):
+            # Como `get_session_with_tenant`: el tenant dura lo que dura la transacción.
+            async with maker() as db:
+                await db.execute(text("SELECT set_config('app.current_tenant', :tenant, true)"),
+                                 {"tenant": str(scope.tenant)})
+                result = await paso(db)
+                await db.commit()
+                return result
 
-        # El cronograma: subido, aprobado y enlazado por los servicios de producción.
-        async with sessionmaker() as db:
-            cronograma = await apply_schedule(
-                db, tenant=scope.tenant, project=scope.project,
-                requested_by=scope.author.user_id, approved_by=aprobador.user_id,
+        def cronograma(db, clause_code=CLAUSULA):
+            return apply_schedule(
+                db, tenant=scope.tenant, project=scope.project, requested_by=scope.author.user_id,
+                approved_by=aprobador.user_id, clause_code=clause_code,
             )
-            await db.commit()
-        assert set(cronograma["links"]) == {item.activity_key for item in con_fecha}
 
-        # Y el sembrado de plazos escribe la fecha leyendo ese vínculo.
-        async with sessionmaker() as db:
-            await apply_plan(
+        def plazos(db):
+            return apply_plan(
                 db, tenant=scope.tenant, project=scope.project, confirmed_by=scope.author.user_id,
             )
-            await db.commit()
 
-        async with sessionmaker() as db:
-            repo = PackagePlanRepository(db, scope.tenant, scope.project)
-            for item in con_fecha:
-                paquete = await db.scalar(text(
-                    "SELECT id FROM procurement_packages WHERE tenant_id = :tenant"
-                    " AND project_id = :project AND reference = :reference"
-                ), {"tenant": scope.tenant, "project": scope.project, "reference": item.reference})
-                plazo = await repo.read_timing(paquete)
-                assert plazo is not None
-                assert plazo["required_on_site"] == item.required_on_site
-                assert plazo["need_activity_key"] == item.activity_key
-                assert plazo["need_activity_locator"].startswith("Sheet!")
-                # La fecha cuenta porque el vínculo apunta al cronograma aprobado vigente.
-                assert plazo["timing_confirmation_current"] is True
-        # Repetir el sembrado del cronograma no escribe nada: ya está aprobado el mismo.
-        async with sessionmaker() as db:
-            repetido = await apply_schedule(
-                db, tenant=scope.tenant, project=scope.project,
-                requested_by=scope.author.user_id, approved_by=aprobador.user_id,
-            )
-        assert repetido.get("already_approved") is True
-        async with sessionmaker() as db:
-            repo = PackagePlanRepository(db, scope.tenant, scope.project)
-            for item in con_fecha:
-                paquete = await db.scalar(text(
-                    "SELECT id FROM procurement_packages WHERE tenant_id = :tenant"
-                    " AND project_id = :project AND reference = :reference"
-                ), {"tenant": scope.tenant, "project": scope.project, "reference": item.reference})
-                plazo = await repo.read_timing(paquete)
-                assert plazo is not None
-                assert plazo["required_on_site"] == item.required_on_site
-                assert plazo["timing_confirmation_current"] is True
+        with pytest.raises(DemoSeedRefused, match="cronograma aprobado"):
+            await sembrar(plazos)
+        with pytest.raises(ScheduleSeedRefused, match="9.9"):
+            await sembrar(lambda db: cronograma(db, "9.9"))
 
-        # Y con un rol sujeto a RLS: todo va en una transacción, así que el `SET LOCAL` no se
-        # pierde y el contrato se ve. Con la versión que hacía varios `commit()`, aquí decía
-        # «el proyecto no tiene contrato».
-        probe_dsn = await _probe_role_from(sessionmaker)
-        probe = create_async_engine(probe_dsn.replace("postgresql://", "postgresql+asyncpg://", 1))
-        probe_maker = async_sessionmaker(probe, expire_on_commit=False)
-        try:
-            async with probe_maker() as db:
-                await db.execute(text("SELECT set_config('app.current_tenant', :t, true)"),
-                                 {"t": str(scope.tenant)})
-                rls = await apply_schedule(
-                    db, tenant=scope.tenant, project=scope.project,
-                    requested_by=scope.author.user_id, approved_by=aprobador.user_id,
-                )
-                assert rls.get("already_approved") is True
-        finally:
-            await probe.dispose()
+        primero = await sembrar(cronograma)
+        await sembrar(plazos)
+        async with admin_maker() as db:
+            antes = await _timings(db, scope)
+        for item in DEMO_PACKAGES:
+            fecha, actividad, localizador, vinculo = antes[item.reference]
+            assert (fecha, actividad) == (item.required_on_site, item.activity_key)
+            if item.activity_key:
+                assert localizador.startswith("Sheet!")
+                assert str(vinculo) == primero["links"][item.activity_key]
+            else:
+                assert localizador is None and vinculo is None
+
+        # Otro día, el mismo cronograma: la hora de generación no puede cambiar la huella.
+        await asyncio.sleep(2.1)
+        segundo = await sembrar(cronograma)
+        assert segundo["already_approved"] is True
+        assert segundo["blob_hash"] == primero["blob_hash"]
+        await sembrar(plazos)
+        async with admin_maker() as db:
+            assert await _timings(db, scope) == antes
+            assert await db.scalar(text(
+                "SELECT count(*) FROM documents WHERE document_type = 'schedule'"
+            )) == 1
     finally:
-        await engine.dispose()
-
-
-async def _probe_role_from(sessionmaker) -> str:
-    async with sessionmaker() as db:
-        return await _probe_role(db)
+        if restricted is not None:
+            await restricted.dispose()
+        await admin.dispose()
