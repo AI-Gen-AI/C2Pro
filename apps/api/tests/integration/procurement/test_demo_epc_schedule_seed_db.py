@@ -39,7 +39,7 @@ pytestmark = [
 ]
 
 # Un nodo por paquete con actividad: cada vínculo es de un nodo y de una fila.
-NODOS = ("1", "1.1", "1.2", "2", "3")
+NODOS = ("1", "1.1", "1.2", "2", "3", "4")
 
 
 async def _project_world(db, scope):
@@ -50,7 +50,7 @@ async def _project_world(db, scope):
     raiz = ids.node_ids[0]
     for codigo, nombre in (("1.1", "Earthworks"), ("1.2", "Foundations")):
         await _cmd(db, scope, change_set_id, AddNode(NodeSpec(nombre, codigo, "work_package"), parent_id=raiz))
-    for codigo, nombre in (("2", "Electrical"), ("3", "Mechanical")):
+    for codigo, nombre in (("2", "Electrical"), ("3", "Mechanical"), ("4", "Plumbing")):
         await _cmd(db, scope, change_set_id, AddNode(NodeSpec(nombre, codigo)))
     await _submit(db, scope, change_set_id)
     await _approve(db, scope, change_set_id)
@@ -84,9 +84,10 @@ async def test_the_demo_schedule_is_approved_and_feeds_the_package_deadlines(tmp
             nodos = await _project_world(db, scope)
             aprobador = await _user(db, scope.tenant, UserRole.ADMIN)
             con_fecha = [item for item in DEMO_PACKAGES if item.activity_key and item.required_on_site]
-            assert len(con_fecha) == len(nodos)
+            # El sembrado recorre la ficha entera, también los paquetes sin fecha (P-05).
+            assert len(DEMO_PACKAGES) == len(nodos)
             repo = PackagePlanRepository(db, scope.tenant, scope.project)
-            for item, nodo in zip(con_fecha, nodos, strict=True):
+            for item, nodo in zip(DEMO_PACKAGES, nodos, strict=True):
                 await repo.create(uuid4(), {
                     "reference": item.reference, "name": f"Paquete {item.reference}",
                     "wbs_node_id": nodo, "incoterm_code": None, "incoterm_place": None,
