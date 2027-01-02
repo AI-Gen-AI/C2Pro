@@ -61,6 +61,9 @@ SELECT p.id, p.reference, p.name, p.incoterm_code, p.incoterm_place,
                                           AND r.review_metadata->'candidate_binding'->>'artifact_id' = a.artifact_id::text
                                           AND r.review_metadata->'structured_trust_decision'->>'event_id' = e.event_id::text
                                         WHERE a.tenant_id = p.tenant_id AND a.project_id = p.project_id
+                                          -- Del mismo documento que el vínculo: otro cronograma
+                                          -- aprobado del proyecto no caduca esta confirmación.
+                                          AND a.document_id = (le.payload->>'source_document_id')::uuid
                                           AND a.trust_state = 'trusted' AND a.lifecycle_status = 'active'
                                           AND v.blob_hash = a.payload->'structured_source'->>'blob_sha256'
                                           AND a.payload->'structured_source'->>'family' = 'schedule'

@@ -1,6 +1,5 @@
 """Persisted plan HTTP projection and project/tenant boundaries on migrated PostgreSQL."""
 
-import json
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -16,6 +15,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from src.core.auth.models import UserRole
 from src.documents.adapters.storage.local_file_storage_service import LocalFileStorageService
 from src.procurement.adapters.http import package_plan_router as plan
+from tests.integration.product_control.approved_schedule_fixture import approved_schedule
 from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
     SCRATCH_DSN,
     _alembic,
@@ -406,7 +406,7 @@ async def test_plan_reads_packages_and_amounts_from_one_snapshot(monkeypatch, tm
         await _drop_scratch_database()
 
 
-async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(monkeypatch):
+async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(monkeypatch, tmp_path):
     """La banda «Justo» depende de un dato guardado, no de un cálculo del camino crítico."""
 
     assert SCRATCH_DSN
@@ -487,15 +487,12 @@ async def test_package_criticality_is_stored_by_hand_and_paints_the_tight_band(m
                            "predecessors": predecessors, "actor": owner.author.user_id})
                 # Una confirmación siempre se apoya en un vínculo aprobado: sin él, el plan
                 # deja de dar la fecha por buena, que es la regla que se prueba aquí al lado.
-                link_event = uuid4()
-                await db.execute(text("""
-                    INSERT INTO project_events (event_id, project_id, tenant_id, event_type, payload,
-                                                evidence_refs, occurred_at)
-                    VALUES (:event, :project, :tenant, 'schedule.link.approved', :payload,
-                            '[]'::jsonb, now())
-                """), {"event": link_event, "project": owner.project, "tenant": owner.tenant,
-                       "payload": json.dumps({"wbs_node_id": str(package["wbs"]["node_id"]),
-                                              "wbs_baseline_id": str(package["wbs"]["baseline_id"])})})
+                approved = await approved_schedule(
+                    db, sessionmaker, tmp_path, tenant=owner.tenant, project=owner.project,
+                    actor=owner.author.user_id, node=package["wbs"]["node_id"],
+                    baseline=package["wbs"]["baseline_id"],
+                )
+                link_event = approved["link_event_id"]
                 await db.execute(text("""
                     UPDATE procurement_packages
                     SET required_on_site = :on_site, timing_confirmed_at = now(), timing_confirmed_by = :actor,

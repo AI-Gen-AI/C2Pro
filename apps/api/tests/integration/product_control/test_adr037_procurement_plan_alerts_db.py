@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from src.core.auth.models import UserRole
 from src.procurement.adapters.http import package_plan_router as plan
+from tests.integration.product_control.approved_schedule_fixture import approved_schedule
 from tests.integration.product_control.test_adr025_wbs_legacy_data_migration import (
     SCRATCH_DSN,
     _alembic,
@@ -35,7 +36,7 @@ pytestmark = [
 ]
 
 
-async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch):
+async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch, tmp_path):
     assert SCRATCH_DSN
     await _recreate_scratch_database()
     engine = create_async_engine(SCRATCH_DSN.replace("postgresql://", "postgresql+asyncpg://", 1))
@@ -92,22 +93,17 @@ async def test_plan_read_projects_c4_alerts_from_stored_evidence(monkeypatch):
                     package = created[reference]
                     # La confirmación se apoya en un vínculo aprobado del nodo y la línea base
                     # del paquete: sin él, el plan ya no da la fecha por buena.
-                    link_event = uuid4()
-                    await db.execute(text("""
-                        INSERT INTO project_events (event_id, project_id, tenant_id, event_type,
-                                                    payload, evidence_refs, occurred_at)
-                        SELECT :event, p.project_id, p.tenant_id, 'schedule.link.approved',
-                               jsonb_build_object(
-                                   'wbs_node_id', p.wbs_node_id::text,
-                                   'wbs_baseline_id', (SELECT b.id::text FROM wbs_baselines b
-                                                        WHERE b.tenant_id = p.tenant_id
-                                                          AND b.project_id = p.project_id
-                                                        ORDER BY b.baseline_no DESC LIMIT 1)),
-                               '[]'::jsonb, now()
-                        FROM procurement_packages p
-                        WHERE p.tenant_id = :tenant AND p.project_id = :project AND p.id = :package
-                    """), {"event": link_event, "tenant": owner.tenant, "project": owner.project,
-                           "package": package})
+                    # Un cronograma aprobado de verdad por cada nodo: el vínculo tiene que
+                    # apuntar a la revisión que sigue siendo la aprobada de su documento.
+                    node_row = await db.execute(text(
+                        "SELECT wbs_node_id, wbs_baseline_id FROM procurement_packages WHERE id = :package"
+                    ), {"package": package})
+                    node_id, baseline_id = node_row.one()
+                    approved = await approved_schedule(
+                        db, sessions, tmp_path, tenant=owner.tenant, project=owner.project,
+                        actor=editor.user_id, node=node_id, baseline=baseline_id,
+                    )
+                    link_event = approved["link_event_id"]
                     await db.execute(text("""
                         UPDATE procurement_packages
                         SET required_on_site = :on_site, timing_confirmed_at = :confirmed_at,
